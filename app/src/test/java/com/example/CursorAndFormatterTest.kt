@@ -11,12 +11,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
-import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
@@ -585,7 +579,10 @@ class CursorAndFormatterTest {
             val app = ApplicationProvider.getApplicationContext<Application>()
             val viewModel = CalculatorViewModel(app)
             var capturedCopyAction: (() -> Unit)? = null
-            var contextMenuRequested = false
+            var showMenuCount = 0
+            var hideCount = 0
+            var lastCopyWasNull: Boolean? = null
+            var lastSelectAllWasNull: Boolean? = null
             var currentToolbarStatus = TextToolbarStatus.Hidden
             val spyToolbar = object : TextToolbar {
                 override val status: TextToolbarStatus
@@ -598,40 +595,21 @@ class CursorAndFormatterTest {
                     onCutRequested: (() -> Unit)?,
                     onSelectAllRequested: (() -> Unit)?
                 ) {
+                    showMenuCount++
+                    lastCopyWasNull = (onCopyRequested == null)
+                    lastSelectAllWasNull = (onSelectAllRequested == null)
                     currentToolbarStatus = TextToolbarStatus.Shown
                     capturedCopyAction = onCopyRequested
                 }
 
                 override fun hide() {
+                    hideCount++
                     currentToolbarStatus = TextToolbarStatus.Hidden
-                }
-            }
-            val spyContextMenuToolbarProvider = object : TextContextMenuProvider {
-                override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
-                    contextMenuRequested = true
-                    val closeSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
-                    val session = object : TextContextMenuSession {
-                        override fun close() {
-                            closeSignal.complete(Unit)
-                        }
-                    }
-                    val copyItem = dataProvider.data().components
-                        .filterIsInstance<TextContextMenuItem>()
-                        .firstOrNull { it.key == TextContextMenuKeys.CopyKey }
-                    if (copyItem != null) {
-                        capturedCopyAction = {
-                            copyItem.onClick.invoke(session)
-                        }
-                    }
-                    closeSignal.await()
                 }
             }
 
             composeTestRule.setContent {
-                CompositionLocalProvider(
-                    LocalTextToolbar provides spyToolbar,
-                    LocalTextContextMenuToolbarProvider provides spyContextMenuToolbarProvider
-                ) {
+                CompositionLocalProvider(LocalTextToolbar provides spyToolbar) {
                     CalculatorAppScreen(viewModel = viewModel)
                 }
             }
@@ -667,13 +645,15 @@ class CursorAndFormatterTest {
             composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("27,830")
 
             // 4. Long-press selection via SelectionContainer opens Copy toolbar and copies "27,830" to clipboard
-            composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
-                .performTouchInput { longClick(Offset(x = right - 24f, y = centerY)) }
+            val nodeBounds = resultNode.fetchSemanticsNode().boundsInRoot
+            resultNode.performTouchInput {
+                longClick(Offset(x = (right - 64f).coerceAtLeast(centerX), y = centerY))
+            }
             composeTestRule.waitForIdle()
             assertTrue(viewModel.isResultState.value)
             assertEquals("27830", viewModel.inputState.value)
             assertTrue(
-                "Long-press on read-only result must expose Copy action (contextMenuRequested=$contextMenuRequested)",
+                "Long-press on read-only result must expose Copy action (showMenuCount=$showMenuCount, hideCount=$hideCount, lastCopyWasNull=$lastCopyWasNull, lastSelectAllWasNull=$lastSelectAllWasNull, toolbarStatus=$currentToolbarStatus, bounds=$nodeBounds)",
                 capturedCopyAction != null
             )
             capturedCopyAction?.invoke()
