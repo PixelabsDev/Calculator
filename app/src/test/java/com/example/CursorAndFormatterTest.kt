@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,12 +33,15 @@ import com.example.calculator.ExpressionParser
 import com.example.calculator.MathErrorType
 import com.example.calculator.ThousandsOutputTransformation
 import com.example.calculator.ThousandsSeparatorVisualTransformation
+import com.example.data.AppDatabase
+import com.example.data.HistoryEntry
 import com.example.ui.theme.DarkPrimaryContainer
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -843,28 +847,12 @@ class CursorAndFormatterTest {
             composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
                 .assertTextEquals("Format non valide")
 
-            // 2. French Empty History & Current expression bottom sheet (clear any prior singleton DB rows first)
+            // 2. French Empty History & Current expression bottom sheet
             localizedVm.handleKeyPress("AC")
-            localizedVm.clearHistory()
-            composeTestRule.waitUntil(timeoutMillis = 3000) {
-                localizedVm.historyState.value.isEmpty()
-            }
             composeTestRule.onNodeWithTag("history_button").performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithText("Votre historique est vide.").assertIsDisplayed()
             composeTestRule.onNodeWithText("Expression actuelle").assertIsDisplayed()
-
-            // Return to calculator, compute 5 + 5 = 10, open History header & Clear confirm dialog
-            composeTestRule.onNodeWithTag("history_button").performClick()
-            listOf("5", "+", "5", "=").forEach { key ->
-                composeTestRule.onNodeWithTag("btn_$key").performClick()
-            }
-            composeTestRule.waitUntil(timeoutMillis = 3000) {
-                localizedVm.historyState.value.isNotEmpty()
-            }
-            composeTestRule.onNodeWithTag("history_button").performClick()
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithText("Historique").assertIsDisplayed()
 
             // Verify Clear History confirmation dialog in French
             composeTestRule.onNodeWithTag("more_options_button").performClick()
@@ -900,6 +888,30 @@ class CursorAndFormatterTest {
             composeTestRule.onNodeWithText("Envoyer les commentaires").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText("✉️ E-mail").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText("📋 Copier").performScrollTo().assertIsDisplayed()
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "fr")
+    fun frenchLocale_populatedHistoryDisplaysLocalizedHistoriqueHeader() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.FRANCE)
+        try {
+            runBlocking {
+                val dao = AppDatabase.getDatabase(application).historyDao()
+                dao.deleteAllHistory()
+                dao.insertHistory(HistoryEntry(expression = "5+5", result = "10", timestamp = 1000L))
+            }
+            composeTestRule.setContent {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+            composeTestRule.onNodeWithTag("history_button").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                composeTestRule.onAllNodesWithText("Historique").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Historique").assertIsDisplayed()
         } finally {
             Locale.setDefault(prevLocale)
         }
