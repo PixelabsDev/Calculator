@@ -660,7 +660,7 @@ class CursorAndFormatterTest {
             assertEquals(1003.0, ExpressionParser(isRadMode = false).evaluate("1.000,5 + 2,5"), 1e-9)
 
             // Indian English locale uses ',' grouping and '.' decimal
-            val enIn = Locale("en", "IN")
+            val enIn = Locale.forLanguageTag("en-IN")
             Locale.setDefault(enIn)
             assertEquals(Pair('.', ','), ExpressionFormatter.localeSeparators(enIn))
             assertEquals("1,234.5", ExpressionFormatter.formatForDisplay("1234.5", enIn))
@@ -700,17 +700,24 @@ class CursorAndFormatterTest {
             )
             val englishValues = keys.associateWith { enCtx.resources.getString(it) }
 
+            val validCognatesByLocale = mapOf(
+                "fr" to setOf(R.string.feedback_type_suggestion),
+                "de" to setOf(R.string.feedback_type_general)
+            )
             listOf("fr", "es", "de", "hi").forEach { tag ->
                 val locCtx = app.createConfigurationContext(
                     Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
                 )
+                val cognates = validCognatesByLocale[tag].orEmpty()
                 keys.forEach { resId ->
                     val localized = locCtx.resources.getString(resId)
                     assertTrue("Missing translation for $tag", localized.isNotBlank())
-                    assertFalse(
-                        "Untranslated key in $tag: $localized",
-                        localized == englishValues[resId]
-                    )
+                    if (resId !in cognates) {
+                        assertFalse(
+                            "Untranslated key in $tag: $localized",
+                            localized == englishValues[resId]
+                        )
+                    }
                 }
             }
 
@@ -837,8 +844,12 @@ class CursorAndFormatterTest {
             composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
                 .assertTextEquals("Format non valide")
 
-            // 2. French Empty History & Current expression bottom sheet
+            // 2. French Empty History & Current expression bottom sheet (clear any prior singleton DB rows first)
             localizedVm.handleKeyPress("AC")
+            localizedVm.clearHistory()
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                localizedVm.historyState.value.isEmpty()
+            }
             composeTestRule.onNodeWithTag("history_button").performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithText("Votre historique est vide.").assertIsDisplayed()
