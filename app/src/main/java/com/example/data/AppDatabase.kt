@@ -13,17 +13,36 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        @Volatile
+        private var INSTANCE_DB_PATH: String? = null
+
         fun getDatabase(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "calculator_database"
-                )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
-                    .build()
-                INSTANCE = instance
-                instance
+            val appContext = context.applicationContext
+            val targetPath = appContext.getDatabasePath("calculator_database").absolutePath
+            val existing = INSTANCE
+            if (existing != null && INSTANCE_DB_PATH == targetPath) {
+                return existing
+            }
+            return synchronized(this) {
+                val current = INSTANCE
+                if (current != null && INSTANCE_DB_PATH == targetPath) {
+                    current
+                } else {
+                    try {
+                        current?.close()
+                    } catch (_: Exception) {
+                    }
+                    val instance = Room.databaseBuilder(
+                        appContext,
+                        AppDatabase::class.java,
+                        "calculator_database"
+                    )
+                        .fallbackToDestructiveMigration(dropAllTables = true)
+                        .build()
+                    INSTANCE = instance
+                    INSTANCE_DB_PATH = targetPath
+                    instance
+                }
             }
         }
     }

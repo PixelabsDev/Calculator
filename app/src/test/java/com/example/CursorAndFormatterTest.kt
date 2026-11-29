@@ -811,8 +811,7 @@ class CursorAndFormatterTest {
         val prevLocale = Locale.getDefault()
         Locale.setDefault(Locale.FRANCE)
         try {
-            val app = ApplicationProvider.getApplicationContext<Application>()
-            val localizedVm = CalculatorViewModel(app)
+            val localizedVm = viewModel
             composeTestRule.setContent {
                 CalculatorAppScreen(viewModel = localizedVm)
             }
@@ -893,10 +892,10 @@ class CursorAndFormatterTest {
             composeTestRule.onNodeWithText("Détails et description").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText("Votre e-mail (facultatif)").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText(
-                app.getString(R.string.feedback_checkbox_diagnostics)
+                application.getString(R.string.feedback_checkbox_diagnostics)
             ).performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText(
-                app.getString(R.string.feedback_checkbox_consent)
+                application.getString(R.string.feedback_checkbox_consent)
             ).performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText("Envoyer les commentaires").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText("✉️ E-mail").performScrollTo().assertIsDisplayed()
