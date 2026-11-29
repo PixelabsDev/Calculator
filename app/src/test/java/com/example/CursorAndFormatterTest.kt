@@ -1,12 +1,19 @@
 package com.example
 
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -54,6 +61,32 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+
+@Implements(android.widget.Magnifier::class)
+class TestNoOpMagnifierShadow {
+    @Implementation
+    fun getWidth(): Int = 100
+
+    @Implementation
+    fun getHeight(): Int = 48
+
+    @Implementation
+    fun setZoom(zoom: Float) {}
+
+    @Implementation
+    fun show(sourceCenterX: Float, sourceCenterY: Float) {}
+
+    @Implementation
+    fun show(sourceCenterX: Float, sourceCenterY: Float, magnifierCenterX: Float, magnifierCenterY: Float) {}
+
+    @Implementation
+    fun update() {}
+
+    @Implementation
+    fun dismiss() {}
+}
 
 /**
  * Verifies Google Calculator-style cursor editing, thousands comma display formatting,
@@ -538,13 +571,39 @@ class CursorAndFormatterTest {
     }
 
     @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [34], shadows = [TestNoOpMagnifierShadow::class])
     fun postEvaluationResultIsReadOnly_noCursorOnTap_noBackspaceSlicing_preservesCopyAndEditableTransitions() {
         val prevLocale = Locale.getDefault()
         Locale.setDefault(Locale.US)
         try {
-            val viewModel = CalculatorViewModel(ApplicationProvider.getApplicationContext())
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val viewModel = CalculatorViewModel(app)
+            var capturedCopyAction: (() -> Unit)? = null
+            var currentToolbarStatus = TextToolbarStatus.Hidden
+            val spyToolbar = object : TextToolbar {
+                override val status: TextToolbarStatus
+                    get() = currentToolbarStatus
+
+                override fun showMenu(
+                    rect: Rect,
+                    onCopyRequested: (() -> Unit)?,
+                    onPasteRequested: (() -> Unit)?,
+                    onCutRequested: (() -> Unit)?,
+                    onSelectAllRequested: (() -> Unit)?
+                ) {
+                    currentToolbarStatus = TextToolbarStatus.Shown
+                    capturedCopyAction = onCopyRequested
+                }
+
+                override fun hide() {
+                    currentToolbarStatus = TextToolbarStatus.Hidden
+                }
+            }
+
             composeTestRule.setContent {
-                CalculatorAppScreen(viewModel = viewModel)
+                CompositionLocalProvider(LocalTextToolbar provides spyToolbar) {
+                    CalculatorAppScreen(viewModel = viewModel)
+                }
             }
 
             // 1. Evaluate 55 × 506 = 27,830 -> read-only SelectionContainer Text (not BasicTextField)
@@ -577,12 +636,16 @@ class CursorAndFormatterTest {
             assertFalse(viewModel.isCursorVisible.value)
             composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("27,830")
 
-            // 4. Long-press selection via SelectionContainer succeeds while keeping result read-only
+            // 4. Long-press selection via SelectionContainer opens Copy toolbar and copies "27,830" to clipboard
             composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
-                .performTouchInput { longClick() }
+                .performTouchInput { longClick(Offset(x = right - 12f, y = centerY)) }
             composeTestRule.waitForIdle()
             assertTrue(viewModel.isResultState.value)
             assertEquals("27830", viewModel.inputState.value)
+            assertTrue("Long-press on read-only result must expose Copy action", capturedCopyAction != null)
+            capturedCopyAction?.invoke()
+            val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            assertEquals("27,830", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
             // 5. Pressing an operator keeps result as operand 1, restores editable BasicTextField & cursor
             composeTestRule.onNodeWithTag("btn_×").performClick()
