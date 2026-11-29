@@ -16,6 +16,8 @@ import java.util.Locale
  */
 object ExpressionFormatter {
 
+    private val DOT_THREE_DIGIT_GROUPING_REGEX = Regex("""\.(\d{3})(?!\d)""")
+
     data class FormattedMapping(
         val formattedText: String,
         val origToTrans: IntArray,
@@ -41,10 +43,11 @@ object ExpressionFormatter {
 
         if (decimalSep == ',') {
             // In locales like de-DE/es-ES where decimal is ',' and grouping is '.',
-            // strip every grouping dot unconditionally from raw user input.
+            // strip '.' only when followed by an exact 3-digit grouping run so canonical
+            // 1- or 2-digit decimals (e.g. "2.5", "2.55") remain untouched.
             if (groupingSep == '.') {
-                cleaned = cleaned.replace(".", "")
-            } else if (groupingSep != '.' && groupingSep != ',' && !groupingSep.isWhitespace()) {
+                cleaned = cleaned.replace(DOT_THREE_DIGIT_GROUPING_REGEX, "$1")
+            } else if (groupingSep != ',' && !groupingSep.isWhitespace()) {
                 cleaned = cleaned.replace(groupingSep.toString(), "")
             }
             cleaned = cleaned.replace(',', '.')
