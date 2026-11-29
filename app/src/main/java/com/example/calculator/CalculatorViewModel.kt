@@ -295,13 +295,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     fun onInputFieldValueChange(newValue: TextFieldValue) {
         val current = _inputFieldState.value
         if (newValue.text == current.text) {
+            if (_isResultState.value) {
+                return
+            }
             val snappedStart = snapCursorOutOfFunctionTokens(newValue.text, newValue.selection.start)
             val snappedEnd = snapCursorOutOfFunctionTokens(newValue.text, newValue.selection.end)
             val updated = newValue.copy(selection = TextRange(snappedStart, snappedEnd))
-            if (updated.selection != current.selection) {
-                _isResultState.value = false
-                _isCursorVisible.value = true
-            }
             _inputFieldState.value = updated
             return
         }
@@ -319,14 +318,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /**
-     * Exits static post-evaluation state when the user explicitly taps the display bounds,
-     * restoring the blinking cursor at the tapped index.
+     * Finalized result displays are read-only; casual taps do not re-enable a blinking cursor.
      */
     fun onDisplayTapped() {
-        if (_isResultState.value || !_isCursorVisible.value) {
-            _isResultState.value = false
-            _isCursorVisible.value = true
-        }
+        // Read-only result state intentionally ignores casual taps.
     }
 
     /**
@@ -334,14 +329,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
      * and optionally requests dismissal of any active teardrop drag handle.
      */
     fun moveCursorTo(rawIndex: Int, dismissHandle: Boolean = true) {
+        if (_isResultState.value) {
+            return
+        }
         val current = _inputFieldState.value
         val clamped = rawIndex.coerceIn(0, current.text.length)
         val snapped = snapCursorOutOfFunctionTokens(current.text, clamped)
         if (current.selection != TextRange(snapped)) {
             _inputFieldState.value = current.copy(selection = TextRange(snapped))
         }
-        if (current.text.isNotEmpty() || _isResultState.value) {
-            _isResultState.value = false
+        if (current.text.isNotEmpty()) {
             _isCursorVisible.value = true
         }
         if (dismissHandle) {
@@ -401,6 +398,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 return
             }
             "⌫" -> {
+                if (isInResultState) {
+                    return
+                }
                 if (hasSelection) {
                     val newText = current.removeRange(selStart, selEnd)
                     updateInputField(newText, selStart)
