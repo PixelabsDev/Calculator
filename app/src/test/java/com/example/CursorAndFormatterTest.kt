@@ -777,6 +777,22 @@ class CursorAndFormatterTest {
                 "1000.5+2.5",
                 ExpressionFormatter.normalizeLocalizedInput("1.000,5+2,5", Locale.GERMANY)
             )
+            assertEquals(
+                "27830",
+                ExpressionFormatter.normalizeLocalizedInput("27.830", Locale.GERMANY)
+            )
+            assertEquals(
+                "1234567",
+                ExpressionFormatter.normalizeLocalizedInput("1.234.567", Locale.GERMANY)
+            )
+            assertEquals(
+                "27830",
+                ExpressionFormatter.normalizeLocalizedInput("27.830", Locale.forLanguageTag("es-ES"))
+            )
+            assertEquals(
+                "27830",
+                ExpressionFormatter.normalizeLocalizedInput("27,830", Locale.US)
+            )
             assertEquals(1003.0, ExpressionParser(isRadMode = false).evaluate("1.000,5 + 2,5"), 1e-9)
 
             // Indian English locale uses ',' grouping and '.' decimal
@@ -896,6 +912,35 @@ class CursorAndFormatterTest {
             }
         } finally {
             Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun germanGroupedPaste_viewModelNormalizesAndEvaluatesToInteger() {
+        val previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale.GERMANY)
+        try {
+            val vm = CalculatorViewModel(ApplicationProvider.getApplicationContext())
+            vm.setInput("27.830")
+            assertEquals("27830", vm.inputState.value)
+            assertEquals(
+                27830.0,
+                ExpressionParser(isRadMode = false).evaluate(vm.inputState.value),
+                1e-9
+            )
+
+            vm.setInput("1.234.567")
+            assertEquals("1234567", vm.inputState.value)
+            assertEquals(
+                1234567.0,
+                ExpressionParser(isRadMode = false).evaluate(vm.inputState.value),
+                1e-9
+            )
+
+            vm.onInputFieldValueChange(TextFieldValue("27.830", TextRange(6)))
+            assertEquals("27830", vm.inputState.value)
+        } finally {
+            Locale.setDefault(previousLocale)
         }
     }
 
