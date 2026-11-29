@@ -40,11 +40,11 @@ object ExpressionFormatter {
             .replace("/", "÷")
 
         if (decimalSep == ',') {
-            // In locales like de-DE/es-ES where grouping is '.', strip grouping dots only when ','
-            // is present so canonical dot-decimal internal strings are never stripped by mistake.
-            if (groupingSep == '.' && cleaned.contains(',')) {
+            // In locales like de-DE/es-ES where decimal is ',' and grouping is '.',
+            // strip every grouping dot unconditionally from raw user input.
+            if (groupingSep == '.') {
                 cleaned = cleaned.replace(".", "")
-            } else if (groupingSep != '.' && groupingSep != ',') {
+            } else if (groupingSep != '.' && groupingSep != ',' && !groupingSep.isWhitespace()) {
                 cleaned = cleaned.replace(groupingSep.toString(), "")
             }
             cleaned = cleaned.replace(',', '.')
