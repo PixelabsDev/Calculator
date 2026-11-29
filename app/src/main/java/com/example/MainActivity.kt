@@ -78,6 +78,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -85,6 +86,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -243,6 +245,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val cursorDismissSignal by viewModel.cursorDismissSignal.collectAsState()
     val isCursorVisible by viewModel.isCursorVisible.collectAsState()
     val result by viewModel.resultState.collectAsState()
+    val errorResId by viewModel.errorResId.collectAsState()
+    val displayPreview = errorResId?.let { stringResource(it) } ?: result
     val isRadMode by viewModel.isRadMode.collectAsState()
     val isInvMode by viewModel.isInvMode.collectAsState()
     val isScientificExpanded by viewModel.isScientificExpanded.collectAsState()
@@ -252,6 +256,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     var showHistoryDrawer by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -341,6 +346,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                     .padding(padding)
             ) {
                 val vibrate = rememberVibrator()
+                val historyDesc = stringResource(R.string.desc_history)
+                val toggleThemeDesc = stringResource(R.string.desc_toggle_theme)
+                val moreOptionsDesc = stringResource(R.string.desc_more_options)
 
                 // 1. Top Bar Navigation
                 Row(
@@ -356,7 +364,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             showHistoryDrawer = !showHistoryDrawer
                         },
                         modifier = Modifier
-                            .semantics { contentDescription = "Calculation History" }
+                            .semantics { contentDescription = historyDesc }
                             .testTag("history_button")
                     ) {
                         HistoryIcon(color = iconColor)
@@ -368,7 +376,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         IconButton(
                             onClick = { viewModel.toggleThemeMode() },
                             modifier = Modifier
-                                .semantics { contentDescription = "Toggle Theme" }
+                                .semantics { contentDescription = toggleThemeDesc }
                                 .testTag("theme_toggle_button")
                         ) {
                             when (themeMode) {
@@ -382,7 +390,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             IconButton(
                                 onClick = { showMenu = true },
                                 modifier = Modifier
-                                    .semantics { contentDescription = "More Options" }
+                                    .semantics { contentDescription = moreOptionsDesc }
                                     .testTag("more_options_button")
                             ) {
                                 ThreeDotMenuIcon(color = iconColor)
@@ -453,10 +461,12 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                         )
                                     },
                                     onClick = {
-                                        viewModel.clearHistory()
+                                        showClearHistoryDialog = true
                                         showMenu = false
                                     },
-                                    modifier = Modifier.wrapContentWidth()
+                                    modifier = Modifier
+                                        .wrapContentWidth()
+                                        .testTag("menu_clear_history")
                                 )
                                 DropdownMenuItem(
                                     text = {
@@ -563,7 +573,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         ) {
                             if (historyList.isNotEmpty()) {
                                 Text(
-                                    text = "Calculation History",
+                                    text = stringResource(R.string.history_title),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         color = colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.SemiBold
@@ -623,7 +633,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Your history is clean.",
+                                        text = stringResource(R.string.history_empty_state),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             color = colorScheme.onSurfaceVariant
                                         )
@@ -640,7 +650,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             label = "sheetHandleDragOffset"
                         )
 
-                        val rawPreviewText = if (result.isNotEmpty()) result else if (input.isNotEmpty()) input else "0"
+                        val rawPreviewText = if (displayPreview.isNotEmpty()) displayPreview else if (input.isNotEmpty()) input else "0"
                         val currentPreviewText = remember(rawPreviewText, currentLocale) {
                             ExpressionFormatter.formatResultForDisplay(rawPreviewText, currentLocale)
                         }
@@ -709,7 +719,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Current expression",
+                                        text = stringResource(R.string.history_current_expression),
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             color = colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.Medium
@@ -807,7 +817,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     activeLocale = currentLocale,
                                     onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
                                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
-                                    previewResult = result,
+                                    previewResult = displayPreview,
                                     inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
                                     previewSizeTiers = DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP,
                                     inputBaseStyle = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Normal),
@@ -838,6 +848,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val scientificToggleDesc = stringResource(
+                                if (isScientificExpanded) R.string.desc_collapse_scientific else R.string.desc_expand_scientific
+                            )
                             IconButton(
                                 onClick = {
                                     vibrate(false)
@@ -845,7 +858,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                 },
                                 modifier = Modifier
                                     .size(32.dp)
-                                    .semantics { contentDescription = if (isScientificExpanded) "Collapse scientific keypad" else "Expand scientific keypad" }
+                                    .semantics { contentDescription = scientificToggleDesc }
                                     .testTag("scientific_toggle")
                             ) {
                                 ChevronIcon(
@@ -1206,6 +1219,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                 label = "backspaceScale"
                             )
 
+                            val backspaceDesc = stringResource(R.string.desc_backspace)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1223,7 +1237,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                         vibrate(false)
                                         viewModel.handleKeyPress("⌫")
                                     }
-                                    .semantics { contentDescription = "Backspace" }
+                                    .semantics { contentDescription = backspaceDesc }
                                     .testTag("btn_backspace"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1246,7 +1260,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
             LandscapeCalculatorLayout(
                 viewModel = viewModel,
                 inputFieldValue = inputFieldValue,
-                result = result,
+                result = displayPreview,
                 isRadMode = isRadMode,
                 isInvMode = isInvMode,
                 isCursorVisible = isCursorVisible,
@@ -1261,6 +1275,34 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
 }
 }
 }
+
+        if (showClearHistoryDialog) {
+            AlertDialog(
+                onDismissRequest = { showClearHistoryDialog = false },
+                title = {
+                    Text(stringResource(R.string.history_clear_confirm))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.clearHistory()
+                            showClearHistoryDialog = false
+                        },
+                        modifier = Modifier.testTag("confirm_clear_history_button")
+                    ) {
+                        Text(stringResource(R.string.action_clear))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showClearHistoryDialog = false },
+                        modifier = Modifier.testTag("cancel_clear_history_button")
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
 
         if (showReportDialog) {
             ReportIssueDialog(
@@ -1280,6 +1322,7 @@ fun InlineHistoryRow(
     isDark: Boolean
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val locale = resolveDisplayLocale(LocalConfiguration.current)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1304,7 +1347,7 @@ fun InlineHistoryRow(
             modifier = Modifier.weight(1f)
         ) {
             Text(
-                text = "${ExpressionFormatter.formatForDisplay(item.expression)}= ${ExpressionFormatter.formatResultForDisplay(item.result)}",
+                text = "${ExpressionFormatter.formatForDisplay(item.expression, locale)}= ${ExpressionFormatter.formatResultForDisplay(item.result, locale)}",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Medium,
                     color = colorScheme.onSurface,
@@ -1628,6 +1671,23 @@ fun KeypadButton(
         else -> modifier
     }
 
+    val buttonContentDescription = when (label) {
+        "AC" -> stringResource(R.string.desc_clear_all)
+        "C" -> stringResource(R.string.desc_clear)
+        "⌫" -> stringResource(R.string.desc_backspace)
+        "=" -> stringResource(R.string.desc_equals)
+        "+" -> stringResource(R.string.desc_plus)
+        "-" -> stringResource(R.string.desc_minus)
+        "×" -> stringResource(R.string.desc_multiply)
+        "÷" -> stringResource(R.string.desc_divide)
+        "^" -> stringResource(R.string.desc_power)
+        "√" -> stringResource(R.string.desc_square_root)
+        "π" -> stringResource(R.string.desc_pi)
+        "%" -> stringResource(R.string.desc_percentage)
+        "!" -> stringResource(R.string.desc_factorial)
+        else -> label
+    }
+
     Box(
         modifier = sizingModifier
             .graphicsLayer {
@@ -1645,22 +1705,7 @@ fun KeypadButton(
                 onClick()
             }
             .semantics {
-                contentDescription = when (label) {
-                    "AC" -> "Clear all"
-                    "C" -> "Clear"
-                    "⌫" -> "Backspace"
-                    "=" -> "Equals"
-                    "+" -> "Plus"
-                    "-" -> "Minus"
-                    "×" -> "Multiply"
-                    "÷" -> "Divide"
-                    "^" -> "Power"
-                    "√" -> "Square root"
-                    "π" -> "Pi"
-                    "%" -> "Percentage"
-                    "!" -> "Factorial"
-                    else -> label
-                }
+                contentDescription = buttonContentDescription
             }
             .testTag(testTagOverride ?: "btn_$label"),
         contentAlignment = Alignment.Center
@@ -1696,6 +1741,7 @@ fun HistoryRow(
     isDark: Boolean
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val locale = resolveDisplayLocale(LocalConfiguration.current)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1710,7 +1756,7 @@ fun HistoryRow(
             modifier = Modifier.weight(1f)
         ) {
             Text(
-                text = ExpressionFormatter.formatForDisplay(item.expression),
+                text = ExpressionFormatter.formatForDisplay(item.expression, locale),
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = colorScheme.onSurfaceVariant,
                     fontFeatureSettings = "tnum"
@@ -1720,7 +1766,7 @@ fun HistoryRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "= ${ExpressionFormatter.formatResultForDisplay(item.result)}",
+                text = "= ${ExpressionFormatter.formatResultForDisplay(item.result, locale)}",
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface,
@@ -2162,6 +2208,9 @@ fun LandscapeCalculatorLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val landSciToggleDesc = stringResource(
+                        if (isLandScientificExpanded) R.string.desc_collapse_scientific else R.string.desc_expand_scientific
+                    )
                     Surface(
                         onClick = {
                             vibrate(false)
@@ -2174,7 +2223,7 @@ fun LandscapeCalculatorLayout(
                             colorScheme.surfaceContainerHigh
                         },
                         modifier = Modifier
-                            .semantics { contentDescription = if (isLandScientificExpanded) "Collapse scientific keypad" else "Expand scientific keypad" }
+                            .semantics { contentDescription = landSciToggleDesc }
                             .testTag("land_scientific_toggle")
                     ) {
                         Row(
@@ -2187,7 +2236,9 @@ fun LandscapeCalculatorLayout(
                                 color = if (isLandScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = if (isLandScientificExpanded) "Scientific" else "Basic",
+                                text = stringResource(
+                                    if (isLandScientificExpanded) R.string.mode_scientific else R.string.mode_basic
+                                ),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (isLandScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
@@ -2623,6 +2674,7 @@ fun LandscapeCalculatorLayout(
                                 animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
                                 label = "landBackspaceScale"
                             )
+                            val landBackspaceDesc = stringResource(R.string.desc_backspace)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -2640,7 +2692,7 @@ fun LandscapeCalculatorLayout(
                                         vibrate(false)
                                         viewModel.handleKeyPress("⌫")
                                     }
-                                    .semantics { contentDescription = "Backspace" }
+                                    .semantics { contentDescription = landBackspaceDesc }
                                     .testTag("btn_backspace"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -2701,7 +2753,7 @@ fun DropMenuItemScreenshotBlock(
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (isScreenshotBlocked) "ON" else "OFF",
+                        text = stringResource(if (isScreenshotBlocked) R.string.status_on else R.string.status_off),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = if (isScreenshotBlocked) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,

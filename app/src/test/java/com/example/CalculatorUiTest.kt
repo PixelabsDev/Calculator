@@ -161,8 +161,8 @@ class CalculatorUiTest {
         composeTestRule.onNodeWithTag("btn_0").performClick()
         composeTestRule.onNodeWithTag("btn_=").performClick()
 
-        // Verify the app did not crash and displays a division by zero error message
-        composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true).assertTextContains("Division by zero")
+        // Verify the app did not crash and displays standardized division by zero message
+        composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true).assertTextContains("Can't divide by zero")
     }
 
     @Test

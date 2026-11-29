@@ -2,6 +2,22 @@ package com.example.calculator
 
 import kotlin.math.*
 
+enum class MathErrorType {
+    DIVIDE_BY_ZERO,
+    UNDEFINED,
+    VALUE_TOO_LARGE,
+    FORMAT
+}
+
+class CalculatorMathException(
+    val errorType: MathErrorType,
+    message: String
+) : ArithmeticException(message)
+
+class CalculatorFormatException(
+    message: String = "Format error"
+) : IllegalArgumentException(message)
+
 /**
  * High-performance, robust mathematical expression parser for both basic and scientific operations.
  * Supports:
@@ -13,7 +29,7 @@ import kotlin.math.*
  * - Square root (√, sqrt)
  * - Implicit multiplication (e.g. 2π, 2(3), (2)(3), 2sin(30), 5!2)
  * - Angle mode selection (Degrees vs Radians)
- * - Full domain validation for edge cases (division by zero, tan(90°), negative roots, etc.)
+ * - Strict operator syntax validation and standardized domain/overflow errors
  */
 class ExpressionParser(private val isRadMode: Boolean) {
 
@@ -21,11 +37,66 @@ class ExpressionParser(private val isRadMode: Boolean) {
     private var ch: Int = -1
     private var str: String = ""
 
+    private fun isBinaryOperator(c: Char): Boolean {
+        return c == '+' || c == '-' || c == '*' || c == '/' || c == '^'
+    }
+
+    /**
+     * Rejects malformed consecutive binary operators (e.g., "5++5", "5+-5", "8×÷2"),
+     * invalid leading/trailing operators (e.g., "5+"), and empty parentheses before parsing.
+     * Preserves valid single unary minus at start or immediately following '(', '*', '/', '^', or '√'.
+     */
+    private fun validateOperatorSyntax(expr: String) {
+        if (expr.isEmpty()) return
+
+        val first = expr.first()
+        if (first == '+' || first == '*' || first == '/' || first == '^' ||
+            first == '%' || first == '!' || first == ')'
+        ) {
+            throw CalculatorFormatException()
+        }
+
+        val last = expr.last()
+        if (isBinaryOperator(last)) {
+            throw CalculatorFormatException()
+        }
+
+        for (i in 1 until expr.length) {
+            val prev = expr[i - 1]
+            val curr = expr[i]
+
+            when {
+                prev == '(' -> {
+                    if (curr == '+' || curr == '*' || curr == '/' || curr == '^' ||
+                        curr == '%' || curr == '!' || curr == ')'
+                    ) {
+                        throw CalculatorFormatException()
+                    }
+                }
+                prev == '+' || prev == '-' -> {
+                    if (isBinaryOperator(curr) || curr == '%' || curr == '!' || curr == ')') {
+                        throw CalculatorFormatException()
+                    }
+                }
+                prev == '*' || prev == '/' || prev == '^' -> {
+                    if (curr == '+' || curr == '*' || curr == '/' || curr == '^' ||
+                        curr == '%' || curr == '!' || curr == ')'
+                    ) {
+                        throw CalculatorFormatException()
+                    }
+                }
+            }
+        }
+    }
+
     fun evaluate(expression: String): Double {
         if (expression.isBlank()) return 0.0
 
         // Normalize display separators, localized decimals, expression operators, and function names
         str = ExpressionFormatter.normalizeForEvaluation(expression)
+        if (str.isEmpty()) return 0.0
+
+        validateOperatorSyntax(str)
 
         // Auto-balance missing trailing parentheses if user left them open
         val openCount = str.count { it == '(' }
@@ -41,11 +112,15 @@ class ExpressionParser(private val isRadMode: Boolean) {
         val result = parseExpression()
 
         if (pos < str.length) {
-            throw IllegalArgumentException("Unexpected character inside expression: '${str[pos]}'")
+            throw CalculatorFormatException()
         }
 
         if (result.isNaN()) {
-            throw ArithmeticException("Calculation resulted in an undefined value (NaN)")
+            throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
+        }
+
+        if (result.isInfinite()) {
+            throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
         }
 
         return result
@@ -103,7 +178,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 eat('/'.code) -> {
                     val divisor = parseFactor()
                     if (abs(divisor) == 0.0) {
-                        throw ArithmeticException("Division by zero")
+                        throw CalculatorMathException(MathErrorType.DIVIDE_BY_ZERO, "Can't divide by zero")
                     }
                     x /= divisor
                 }
@@ -116,11 +191,14 @@ class ExpressionParser(private val isRadMode: Boolean) {
         }
     }
 
-    // Grammar rule: Factor -> ('+' | '-')? ( Number | Constant | '(' Expression ')' | Function '(' Expression ')' ) PostOps*
+    // Grammar rule: Factor -> '-'? UnsignedFactor (disallows stacked unary '+' or multiple unary '-' signs)
     private fun parseFactor(): Double {
-        if (eat('+'.code)) return parseFactor() // Unary plus
-        if (eat('-'.code)) return -parseFactor() // Unary minus
+        if (eat('-'.code)) return -parseUnsignedFactor()
+        return parseUnsignedFactor()
+    }
 
+    // Grammar rule: UnsignedFactor -> ( Number | Constant | '(' Expression ')' | Function '(' Expression ')' ) PostOps*
+    private fun parseUnsignedFactor(): Double {
         var x: Double
         val startPos = this.pos
 
@@ -150,7 +228,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                     parseFactor()
                 }
                 if (arg < 0.0) {
-                    throw ArithmeticException("Cannot calculate square root of a negative number")
+                    throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                 }
                 x = sqrt(arg)
                 x = parsePercentageAndFactorialAndPower(x)
@@ -162,8 +240,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 val numStr = str.substring(startPos, this.pos)
                 x = try {
                     numStr.toDouble()
-                } catch (e: NumberFormatException) {
-                    throw IllegalArgumentException("Invalid number format: '$numStr'")
+                } catch (_: NumberFormatException) {
+                    throw CalculatorFormatException()
                 }
                 x = parsePercentageAndFactorialAndPower(x)
             }
@@ -183,8 +261,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 x = parsePercentageAndFactorialAndPower(x)
             }
             else -> {
-                val symbol = if (ch != -1) "'${ch.toChar()}'" else "End of Input"
-                throw IllegalArgumentException("Unexpected symbol: $symbol")
+                throw CalculatorFormatException()
             }
         }
 
@@ -194,7 +271,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
     private fun evaluateFunction(func: String, arg: Double): Double {
         return when (func) {
             "sqrt" -> {
-                if (arg < 0.0) throw ArithmeticException("Cannot calculate square root of a negative number")
+                if (arg < 0.0) throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                 sqrt(arg)
             }
             "sin" -> {
@@ -235,7 +312,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 } else {
                     val norm = (abs(arg) % 180.0)
                     if (abs(norm - 90.0) < 1e-9) {
-                        throw ArithmeticException("tan(90°) is undefined")
+                        throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                     }
                     if (abs(norm - 0.0) < 1e-9 || abs(norm - 180.0) < 1e-9) {
                         0.0
@@ -253,7 +330,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 if (clamped > 1.0 && clamped <= 1.0 + 1e-12) clamped = 1.0
                 if (clamped < -1.0 && clamped >= -1.0 - 1e-12) clamped = -1.0
                 if (clamped < -1.0 || clamped > 1.0) {
-                    throw ArithmeticException("asin domain error: input must be between -1 and 1")
+                    throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                 }
                 val res = asin(clamped)
                 if (isRadMode) res else Math.toDegrees(res)
@@ -263,7 +340,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 if (clamped > 1.0 && clamped <= 1.0 + 1e-12) clamped = 1.0
                 if (clamped < -1.0 && clamped >= -1.0 - 1e-12) clamped = -1.0
                 if (clamped < -1.0 || clamped > 1.0) {
-                    throw ArithmeticException("acos domain error: input must be between -1 and 1")
+                    throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                 }
                 val res = acos(clamped)
                 if (isRadMode) res else Math.toDegrees(res)
@@ -273,14 +350,14 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 if (isRadMode) res else Math.toDegrees(res)
             }
             "ln" -> {
-                if (arg <= 0.0) throw ArithmeticException("ln of non-positive number is undefined")
+                if (arg <= 0.0) throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                 ln(arg)
             }
             "log" -> {
-                if (arg <= 0.0) throw ArithmeticException("log of non-positive number is undefined")
+                if (arg <= 0.0) throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                 log10(arg)
             }
-            else -> throw IllegalArgumentException("Unknown mathematical function: '$func'")
+            else -> throw CalculatorFormatException()
         }
     }
 
@@ -297,10 +374,10 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 eat('^'.code) -> {
                     val exponent = parseFactor()
                     if (x < 0.0 && exponent != exponent.toLong().toDouble()) {
-                        throw ArithmeticException("Negative base with non-integer exponent is undefined")
+                        throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
                     }
                     if (x == 0.0 && exponent < 0.0) {
-                        throw ArithmeticException("Division by zero")
+                        throw CalculatorMathException(MathErrorType.DIVIDE_BY_ZERO, "Can't divide by zero")
                     }
                     x = x.pow(exponent)
                 }
@@ -310,8 +387,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
     }
 
     private fun factorial(n: Double): Double {
-        if (n < 0.0) throw ArithmeticException("Factorial of negative number is undefined")
-        if (n > 170.0) throw ArithmeticException("Factorial limit exceeded (maximum 170!)")
+        if (n < 0.0) throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
+        if (n > 170.0) throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
 
         val integerPart = n.toLong()
         if (n == integerPart.toDouble()) {
@@ -336,7 +413,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         var y = x
         if (y < 0.5) {
             val sinVal = sin(PI * y)
-            if (abs(sinVal) == 0.0) throw ArithmeticException("Factorial undefined for non-positive integers")
+            if (abs(sinVal) == 0.0) throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
             return ln(PI / (sinVal * exp(lgamma(1.0 - y))))
         }
         y -= 1.0
