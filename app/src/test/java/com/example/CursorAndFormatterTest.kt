@@ -559,7 +559,7 @@ class CursorAndFormatterTest {
 
             composeTestRule.onNodeWithTag("btn_×").performClick()
             assertEquals("2805×", viewModel.inputState.value)
-            assertEquals(5, viewModel.cursorPosition.value)
+            assertEquals(5, viewModel.inputFieldState.value.selection.start)
             assertFalse(viewModel.isResultState.value)
             assertTrue(viewModel.isCursorVisible.value)
 
@@ -577,7 +577,10 @@ class CursorAndFormatterTest {
             assertTrue(viewModel.isCursorVisible.value)
 
             // 5. Evaluate and press localized comma or dot decimal key -> clears result to "0."
+            viewModel.handleKeyPress("+")
+            viewModel.handleKeyPress("3")
             viewModel.handleKeyPress("=")
+            assertTrue(viewModel.isResultState.value)
             viewModel.handleKeyPress(",")
             assertEquals("0.", viewModel.inputState.value)
             assertFalse(viewModel.isResultState.value)
@@ -611,7 +614,7 @@ class CursorAndFormatterTest {
                 "2,5+2,5",
                 ExpressionFormatter.formatForDisplay(viewModel.inputState.value, Locale.FRANCE)
             )
-            assertEquals(5.0, ExpressionParser.evaluate("2,5 + 2,5"), 1e-9)
+            assertEquals(5.0, ExpressionParser(isRadMode = false).evaluate("2,5 + 2,5"), 1e-9)
 
             composeTestRule.onNodeWithTag("btn_=").performClick()
             assertEquals("5", viewModel.inputState.value)
@@ -646,7 +649,7 @@ class CursorAndFormatterTest {
                 "1000.5+2.5",
                 ExpressionFormatter.normalizeLocalizedInput("1.000,5+2,5", Locale.GERMANY)
             )
-            assertEquals(1003.0, ExpressionParser.evaluate("1.000,5 + 2,5"), 1e-9)
+            assertEquals(1003.0, ExpressionParser(isRadMode = false).evaluate("1.000,5 + 2,5"), 1e-9)
 
             // Indian English locale uses ',' grouping and '.' decimal
             val enIn = Locale("en", "IN")
