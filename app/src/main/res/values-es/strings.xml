@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Calculadora</string>
+    <string name="menu_privacy_terms">Privacidad y condiciones</string>
+    <string name="menu_block_screenshots">Bloquear capturas de pantalla</string>
+    <string name="menu_send_feedback">Enviar comentarios</string>
+    <string name="menu_clear_history">Borrar historial</string>
+    <string name="menu_switch_radians">Cambiar a radianes</string>
+    <string name="menu_switch_degrees">Cambiar a grados</string>
+</resources>

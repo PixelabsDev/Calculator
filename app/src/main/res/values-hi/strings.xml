@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">कैलकुलेटर</string>
+    <string name="menu_privacy_terms">गोपनीयता नीति और शर्तें</string>
+    <string name="menu_block_screenshots">स्क्रीनशॉट ब्लॉक करें</string>
+    <string name="menu_send_feedback">प्रतिक्रिया भेजें</string>
+    <string name="menu_clear_history">इतिहास साफ़ करें</string>
+    <string name="menu_switch_radians">रेडियन पर स्विच करें</string>
+    <string name="menu_switch_degrees">डिग्री पर स्विच करें</string>
+</resources>

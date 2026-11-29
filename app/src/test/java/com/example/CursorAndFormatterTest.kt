@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.res.Configuration
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -31,6 +33,7 @@ import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -521,5 +524,166 @@ class CursorAndFormatterTest {
         composeTestRule.onNodeWithTag("btn_7").performClick()
         assertEquals("7", viewModel.inputState.value)
         composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("7")
+    }
+
+    @Test
+    fun postEvaluationCursorStateTransitions_hidesOnEqualsAndRestoresOnInputOrTap() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val viewModel = CalculatorViewModel(ApplicationProvider.getApplicationContext())
+            composeTestRule.setContent {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+
+            // 1. Evaluate 55 × 51 = 2805 -> static result state, blinking cursor hidden
+            listOf("5", "5", "×", "5", "1", "=").forEach { key ->
+                composeTestRule.onNodeWithTag("btn_$key").performClick()
+            }
+            assertEquals("2805", viewModel.inputState.value)
+            assertTrue(viewModel.isResultState.value)
+            assertFalse(viewModel.isCursorVisible.value)
+
+            // 2. Manual display tap exits static result state and restores blinking cursor
+            composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
+                .performTouchInput { click() }
+            composeTestRule.waitForIdle()
+            assertEquals("2805", viewModel.inputState.value)
+            assertFalse(viewModel.isResultState.value)
+            assertTrue(viewModel.isCursorVisible.value)
+
+            // 3. Re-evaluate and press an operator -> keeps operand 1 + appends operator + restores cursor
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            assertTrue(viewModel.isResultState.value)
+            assertFalse(viewModel.isCursorVisible.value)
+
+            composeTestRule.onNodeWithTag("btn_×").performClick()
+            assertEquals("2805×", viewModel.inputState.value)
+            assertEquals(5, viewModel.cursorPosition.value)
+            assertFalse(viewModel.isResultState.value)
+            assertTrue(viewModel.isCursorVisible.value)
+
+            // 4. Re-evaluate 12 × 11 = 132, then press digit -> clears result and restores cursor
+            listOf("AC", "1", "2", "×", "1", "1", "=").forEach { key ->
+                composeTestRule.onNodeWithTag("btn_$key").performClick()
+            }
+            assertEquals("132", viewModel.inputState.value)
+            assertTrue(viewModel.isResultState.value)
+            assertFalse(viewModel.isCursorVisible.value)
+
+            composeTestRule.onNodeWithTag("btn_7").performClick()
+            assertEquals("7", viewModel.inputState.value)
+            assertFalse(viewModel.isResultState.value)
+            assertTrue(viewModel.isCursorVisible.value)
+
+            // 5. Evaluate and press localized comma or dot decimal key -> clears result to "0."
+            viewModel.handleKeyPress("=")
+            viewModel.handleKeyPress(",")
+            assertEquals("0.", viewModel.inputState.value)
+            assertFalse(viewModel.isResultState.value)
+            assertTrue(viewModel.isCursorVisible.value)
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "fr")
+    fun frenchLocale_displaysCommaDecimalKey_evaluatesLocalizedInput_andShowsFrenchMenu() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.FRANCE)
+        try {
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val viewModel = CalculatorViewModel(app)
+            composeTestRule.setContent {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+
+            // Decimal keypad button shows ',' in French locale while keeping btn_. tag
+            composeTestRule.onNodeWithTag("btn_.").assertTextEquals(",")
+
+            // Tap 2,5 + 2,5 = -> internal canonical dots normalize cleanly and evaluate to 5
+            listOf("2", ".", "5", "+", "2", ".", "5").forEach { key ->
+                composeTestRule.onNodeWithTag("btn_$key").performClick()
+            }
+            assertEquals("2.5+2.5", viewModel.inputState.value)
+            assertEquals(
+                "2,5+2,5",
+                ExpressionFormatter.formatForDisplay(viewModel.inputState.value, Locale.FRANCE)
+            )
+            assertEquals(5.0, ExpressionParser.evaluate("2,5 + 2,5"), 1e-9)
+
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            assertEquals("5", viewModel.inputState.value)
+            assertTrue(viewModel.isResultState.value)
+            assertFalse(viewModel.isCursorVisible.value)
+
+            // 3-dot overflow menu displays localized French strings
+            composeTestRule.onNodeWithTag("more_options_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText(app.getString(R.string.menu_privacy_terms)).assertIsDisplayed()
+            composeTestRule.onNodeWithText(app.getString(R.string.menu_block_screenshots)).assertIsDisplayed()
+            composeTestRule.onNodeWithText(app.getString(R.string.menu_send_feedback)).assertIsDisplayed()
+            composeTestRule.onNodeWithText(app.getString(R.string.menu_clear_history)).assertIsDisplayed()
+            composeTestRule.onNodeWithText(app.getString(R.string.menu_switch_radians)).assertIsDisplayed()
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun localeFormattingAndAllTargetStringResources_resolveProperly() {
+        val prevLocale = Locale.getDefault()
+        try {
+            // German locale uses '.' grouping and ',' decimal
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals(Pair(',', '.'), ExpressionFormatter.localeSeparators(Locale.GERMANY))
+            assertEquals(
+                "1.000,5+2,5",
+                ExpressionFormatter.formatForDisplay("1000.5+2.5", Locale.GERMANY)
+            )
+            assertEquals(
+                "1000.5+2.5",
+                ExpressionFormatter.normalizeLocalizedInput("1.000,5+2,5", Locale.GERMANY)
+            )
+            assertEquals(1003.0, ExpressionParser.evaluate("1.000,5 + 2,5"), 1e-9)
+
+            // Indian English locale uses ',' grouping and '.' decimal
+            val enIn = Locale("en", "IN")
+            Locale.setDefault(enIn)
+            assertEquals(Pair('.', ','), ExpressionFormatter.localeSeparators(enIn))
+            assertEquals("1,234.5", ExpressionFormatter.formatForDisplay("1234.5", enIn))
+
+            // Verify all 6 menu keys exist and are localized across fr, es, de, hi
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val keys = listOf(
+                R.string.menu_privacy_terms,
+                R.string.menu_block_screenshots,
+                R.string.menu_send_feedback,
+                R.string.menu_clear_history,
+                R.string.menu_switch_radians,
+                R.string.menu_switch_degrees
+            )
+            val enCtx = app.createConfigurationContext(
+                Configuration(app.resources.configuration).apply { setLocale(Locale.ENGLISH) }
+            )
+            val englishValues = keys.associateWith { enCtx.resources.getString(it) }
+
+            listOf("fr", "es", "de", "hi").forEach { tag ->
+                val locCtx = app.createConfigurationContext(
+                    Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+                )
+                keys.forEach { resId ->
+                    val localized = locCtx.resources.getString(resId)
+                    assertTrue("Missing translation for $tag", localized.isNotBlank())
+                    assertFalse(
+                        "Untranslated key in $tag: $localized",
+                        localized == englishValues[resId]
+                    )
+                }
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
     }
 }
