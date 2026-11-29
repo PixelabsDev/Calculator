@@ -786,6 +786,14 @@ class CursorAndFormatterTest {
                 ExpressionFormatter.normalizeLocalizedInput("1.234.567", Locale.GERMANY)
             )
             assertEquals(
+                "2.5",
+                ExpressionFormatter.normalizeLocalizedInput("2.5", Locale.GERMANY)
+            )
+            assertEquals(
+                "2.55",
+                ExpressionFormatter.normalizeLocalizedInput("2.55", Locale.GERMANY)
+            )
+            assertEquals(
                 "27830",
                 ExpressionFormatter.normalizeLocalizedInput("27.830", Locale.forLanguageTag("es-ES"))
             )
