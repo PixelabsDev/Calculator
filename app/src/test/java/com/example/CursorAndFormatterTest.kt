@@ -64,6 +64,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
+private var testMagnifierShowCount = 0
+
 @Implements(android.widget.Magnifier::class)
 class TestNoOpMagnifierShadow {
     @Implementation
@@ -76,10 +78,14 @@ class TestNoOpMagnifierShadow {
     fun setZoom(zoom: Float) {}
 
     @Implementation
-    fun show(sourceCenterX: Float, sourceCenterY: Float) {}
+    fun show(sourceCenterX: Float, sourceCenterY: Float) {
+        testMagnifierShowCount++
+    }
 
     @Implementation
-    fun show(sourceCenterX: Float, sourceCenterY: Float, magnifierCenterX: Float, magnifierCenterY: Float) {}
+    fun show(sourceCenterX: Float, sourceCenterY: Float, magnifierCenterX: Float, magnifierCenterY: Float) {
+        testMagnifierShowCount++
+    }
 
     @Implementation
     fun update() {}
@@ -645,6 +651,7 @@ class CursorAndFormatterTest {
             composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("27,830")
 
             // 4. Long-press selection via SelectionContainer opens Copy toolbar and copies "27,830" to clipboard
+            testMagnifierShowCount = 0
             val nodeBounds = resultNode.fetchSemanticsNode().boundsInRoot
             resultNode.performTouchInput {
                 longClick(Offset(x = (right - 64f).coerceAtLeast(centerX), y = centerY))
@@ -652,6 +659,9 @@ class CursorAndFormatterTest {
             composeTestRule.waitForIdle()
             assertTrue(viewModel.isResultState.value)
             assertEquals("27830", viewModel.inputState.value)
+            assertTrue("Magnifier must trigger during long-press (bounds=$nodeBounds)", testMagnifierShowCount > 0)
+            assertTrue("TextToolbar.showMenu must be called (hideCount=$hideCount)", showMenuCount > 0)
+            assertTrue("onCopyRequested must be non-null (selectAllNull=$lastSelectAllWasNull)", lastCopyWasNull == false)
             assertTrue(
                 "Long-press on read-only result must expose Copy action (showMenuCount=$showMenuCount, hideCount=$hideCount, lastCopyWasNull=$lastCopyWasNull, lastSelectAllWasNull=$lastSelectAllWasNull, toolbarStatus=$currentToolbarStatus, bounds=$nodeBounds)",
                 capturedCopyAction != null
