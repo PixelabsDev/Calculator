@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -496,32 +498,29 @@ class CursorAndFormatterTest {
 
     @Test
     fun testPostEvaluationClearBackspaceCursorEditAndComposeUiFlow() {
-        // Backspace immediately after evaluation edits string and resets isEvaluated
+        // Backspace on finalized result (50 + 50 = 100) must NOT slice digits
         listOf("5", "0", "+", "5", "0", "=").forEach { viewModel.handleKeyPress(it) }
         assertEquals("100", viewModel.inputState.value)
         assertTrue(viewModel.isEvaluated.value)
 
         viewModel.handleKeyPress("⌫")
-        assertEquals("10", viewModel.inputState.value)
-        assertFalse(viewModel.isEvaluated.value)
-
-        viewModel.handleKeyPress("5")
-        assertEquals("105", viewModel.inputState.value)
-
-        // AC clears expression and resets isEvaluated
-        viewModel.handleKeyPress("=")
+        assertEquals("100", viewModel.inputState.value)
         assertTrue(viewModel.isEvaluated.value)
+
+        // AC clears finalized result back to editable empty state
         viewModel.handleKeyPress("AC")
         assertEquals("", viewModel.inputState.value)
         assertFalse(viewModel.isEvaluated.value)
 
-        // Intentional cursor relocation inside an evaluated result preserves mid-number editing
+        // Casual cursor/tap updates inside an evaluated result must stay read-only
         listOf("5", "0", "+", "5", "0", "=").forEach { viewModel.handleKeyPress(it) }
         assertTrue(viewModel.isEvaluated.value)
         viewModel.onInputFieldValueChange(TextFieldValue("100", selection = TextRange(1)))
-        assertFalse(viewModel.isEvaluated.value)
-        viewModel.handleKeyPress("5")
-        assertEquals("1500", viewModel.inputState.value)
+        assertTrue(viewModel.isEvaluated.value)
+        assertFalse(viewModel.isCursorVisible.value)
+        viewModel.onDisplayTapped()
+        assertTrue(viewModel.isEvaluated.value)
+        assertFalse(viewModel.isCursorVisible.value)
 
         // End-to-end Compose UI click verification: 50 + 50 = 100, then tap 7 -> "7"
         viewModel.handleKeyPress("AC")
@@ -539,7 +538,7 @@ class CursorAndFormatterTest {
     }
 
     @Test
-    fun postEvaluationCursorStateTransitions_hidesOnEqualsAndRestoresOnInputOrTap() {
+    fun postEvaluationResultIsReadOnly_noCursorOnTap_noBackspaceSlicing_preservesCopyAndEditableTransitions() {
         val prevLocale = Locale.getDefault()
         Locale.setDefault(Locale.US)
         try {
@@ -548,34 +547,64 @@ class CursorAndFormatterTest {
                 CalculatorAppScreen(viewModel = viewModel)
             }
 
-            // 1. Evaluate 55 × 51 = 2805 -> static result state, blinking cursor hidden
-            listOf("5", "5", "×", "5", "1", "=").forEach { key ->
+            // 1. Evaluate 55 × 506 = 27,830 -> read-only SelectionContainer Text (not BasicTextField)
+            listOf("5", "5", "×", "5", "0", "6", "=").forEach { key ->
                 composeTestRule.onNodeWithTag("btn_$key").performClick()
             }
-            assertEquals("2805", viewModel.inputState.value)
+            assertEquals("27830", viewModel.inputState.value)
             assertTrue(viewModel.isResultState.value)
             assertFalse(viewModel.isCursorVisible.value)
 
-            // 2. Manual display tap exits static result state and restores blinking cursor
-            composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
-                .performTouchInput { click() }
+            val resultNode = composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
+            resultNode.assertTextEquals("27,830")
+            assertFalse(
+                "Finalized result must render as read-only Text, not editable TextField",
+                SemanticsProperties.EditableText in resultNode.fetchSemanticsNode().config
+            )
+
+            // 2. Casual single tap inside result area must NEVER spawn cursor or exit read-only result state
+            resultNode.performTouchInput { click() }
             composeTestRule.waitForIdle()
-            assertEquals("2805", viewModel.inputState.value)
-            assertFalse(viewModel.isResultState.value)
-            assertTrue(viewModel.isCursorVisible.value)
-
-            // 3. Re-evaluate and press an operator -> keeps operand 1 + appends operator + restores cursor
-            composeTestRule.onNodeWithTag("btn_=").performClick()
+            assertEquals("27830", viewModel.inputState.value)
             assertTrue(viewModel.isResultState.value)
             assertFalse(viewModel.isCursorVisible.value)
 
+            // 3. Pressing Backspace ('⌫') must NEVER mutate or slice "27,830" into "2,783"
+            composeTestRule.onNodeWithTag("btn_backspace").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("27830", viewModel.inputState.value)
+            assertTrue(viewModel.isResultState.value)
+            assertFalse(viewModel.isCursorVisible.value)
+            composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("27,830")
+
+            // 4. Long-press selection via SelectionContainer succeeds while keeping result read-only
+            composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
+                .performTouchInput { longClick() }
+            composeTestRule.waitForIdle()
+            assertTrue(viewModel.isResultState.value)
+            assertEquals("27830", viewModel.inputState.value)
+
+            // 5. Pressing an operator keeps result as operand 1, restores editable BasicTextField & cursor
             composeTestRule.onNodeWithTag("btn_×").performClick()
-            assertEquals("2805×", viewModel.inputState.value)
-            assertEquals(5, viewModel.inputFieldState.value.selection.start)
+            composeTestRule.waitForIdle()
+            assertEquals("27830×", viewModel.inputState.value)
+            assertEquals(6, viewModel.inputFieldState.value.selection.start)
             assertFalse(viewModel.isResultState.value)
             assertTrue(viewModel.isCursorVisible.value)
+            assertTrue(
+                "Operator continuation must restore editable BasicTextField",
+                SemanticsProperties.EditableText in composeTestRule
+                    .onNodeWithTag("calculation_input", useUnmergedTree = true)
+                    .fetchSemanticsNode().config
+            )
 
-            // 4. Re-evaluate 12 × 11 = 132, then press digit -> clears result and restores cursor
+            // While editing expression (not in result state), Backspace still deletes normally
+            composeTestRule.onNodeWithTag("btn_2").performClick()
+            assertEquals("27830×2", viewModel.inputState.value)
+            composeTestRule.onNodeWithTag("btn_backspace").performClick()
+            assertEquals("27830×", viewModel.inputState.value)
+
+            // 6. Re-evaluate 12 × 11 = 132, then press digit -> clears result and restores cursor
             listOf("AC", "1", "2", "×", "1", "1", "=").forEach { key ->
                 composeTestRule.onNodeWithTag("btn_$key").performClick()
             }
@@ -588,7 +617,7 @@ class CursorAndFormatterTest {
             assertFalse(viewModel.isResultState.value)
             assertTrue(viewModel.isCursorVisible.value)
 
-            // 5. Evaluate and press localized comma or dot decimal key -> clears result to "0."
+            // 7. Evaluate and press localized comma or dot decimal key -> clears result to "0."
             viewModel.handleKeyPress("+")
             viewModel.handleKeyPress("3")
             viewModel.handleKeyPress("=")

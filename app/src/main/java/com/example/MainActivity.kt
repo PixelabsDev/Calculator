@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
@@ -78,6 +79,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -244,6 +246,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val keypadEventCounter by viewModel.keypadEventCounter.collectAsState()
     val cursorDismissSignal by viewModel.cursorDismissSignal.collectAsState()
     val isCursorVisible by viewModel.isCursorVisible.collectAsState()
+    val isResultState by viewModel.isResultState.collectAsState()
     val result by viewModel.resultState.collectAsState()
     val errorResId by viewModel.errorResId.collectAsState()
     val displayPreview = errorResId?.let { stringResource(it) } ?: result
@@ -317,8 +320,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
         val iconColor = calcColors.icon
 
         val expressionFocusRequester = remember { FocusRequester() }
-        LaunchedEffect(showHistoryDrawer, showReportDialog, isPortrait) {
-            if (!showHistoryDrawer && !showReportDialog) {
+        LaunchedEffect(isResultState, showHistoryDrawer, showReportDialog, isPortrait) {
+            if (!isResultState && !showHistoryDrawer && !showReportDialog) {
+                withFrameNanos { }
                 try {
                     expressionFocusRequester.requestFocus()
                 } catch (_: Exception) {
@@ -818,8 +822,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     fieldValue = inputFieldValue,
                                     keypadEventCounter = keypadEventCounter,
                                     cursorDismissSignal = cursorDismissSignal,
+                                    isResultState = isResultState,
                                     isCursorVisible = isCursorVisible,
-                                    onDisplayTap = { viewModel.onDisplayTapped() },
                                     activeLocale = currentLocale,
                                     onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
                                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
@@ -1269,6 +1273,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                 result = displayPreview,
                 isRadMode = isRadMode,
                 isInvMode = isInvMode,
+                isResultState = isResultState,
                 isCursorVisible = isCursorVisible,
                 activeLocale = currentLocale,
                 decimalSeparator = decimalSeparator,
@@ -1806,6 +1811,7 @@ fun CalculatorExpressionDisplay(
     fieldValue: TextFieldValue,
     keypadEventCounter: Int,
     cursorDismissSignal: Int,
+    isResultState: Boolean = false,
     isCursorVisible: Boolean = true,
     onDisplayTap: () -> Unit = {},
     activeLocale: Locale = Locale.getDefault(),
@@ -1904,7 +1910,7 @@ fun CalculatorExpressionDisplay(
             textToolbar.hide()
         }
 
-        if (isHandleLikelyVisible || edgeDismissRequested) {
+        if (!isResultState && (isHandleLikelyVisible || edgeDismissRequested)) {
             isHandleLikelyVisible = false
             focusManager.clearFocus(force = true)
             withFrameNanos { }
@@ -1912,6 +1918,12 @@ fun CalculatorExpressionDisplay(
                 focusRequester.requestFocus()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    LaunchedEffect(isResultState) {
+        if (isResultState && textToolbar.status == TextToolbarStatus.Shown) {
+            textToolbar.hide()
         }
     }
 
@@ -1923,6 +1935,7 @@ fun CalculatorExpressionDisplay(
     }
 
     BoxWithConstraints(modifier = modifier) {
+        val containerWidth = maxWidth
         val availableWidthPx = with(density) { (maxWidth - 8.dp).toPx() }.coerceAtLeast(1f)
 
         val fittedInputFontSp = remember(formattedInput, availableWidthPx, inputBaseStyle, inputSizeTiers) {
@@ -2055,55 +2068,85 @@ fun CalculatorExpressionDisplay(
                 SolidColor(if (isCursorVisible) cursorColor else Color.Transparent)
             }
 
-            InterceptPlatformTextInput(
-                interceptor = { _, _ ->
-                    awaitCancellation()
+            if (isResultState) {
+                // Evaluated result is strictly read-only: no cursor on tap, while preserving system copy on long-press
+                val resultScrollState = rememberScrollState()
+                LaunchedEffect(formattedInput) {
+                    resultScrollState.scrollTo(resultScrollState.maxValue)
                 }
-            ) {
-                @Suppress("DEPRECATION")
-                CompositionLocalProvider(LocalTextInputService provides null) {
-                    BasicTextField(
-                        state = textFieldState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        scrollState = inputScrollState,
-                        textStyle = dynamicInputStyle,
-                        cursorBrush = activeCursorBrush,
-                        outputTransformation = outputTransformation,
-                        onTextLayout = { getResult ->
-                            lastTextLayout = getResult()
-                        },
+                SelectionContainer(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .magnifier(sourceCenter = { Offset.Unspecified })
-                            .then(edgeAndScrubObserver)
-                            .focusRequester(focusRequester)
-                            .then(
-                                if (fieldValue.text.isNotEmpty()) {
-                                    Modifier.testTag("calculation_input")
-                                } else {
-                                    Modifier
+                            .horizontalScroll(resultScrollState),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Text(
+                            text = formattedInput,
+                            style = dynamicInputStyle,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .widthIn(min = containerWidth)
+                                .padding(end = 2.dp)
+                                .testTag("calculation_input")
+                        )
+                    }
+                }
+            } else {
+                InterceptPlatformTextInput(
+                    interceptor = { _, _ ->
+                        awaitCancellation()
+                    }
+                ) {
+                    @Suppress("DEPRECATION")
+                    CompositionLocalProvider(LocalTextInputService provides null) {
+                        BasicTextField(
+                            state = textFieldState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            scrollState = inputScrollState,
+                            textStyle = dynamicInputStyle,
+                            cursorBrush = activeCursorBrush,
+                            outputTransformation = outputTransformation,
+                            onTextLayout = { getResult ->
+                                lastTextLayout = getResult()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .magnifier(sourceCenter = { Offset.Unspecified })
+                                .then(edgeAndScrubObserver)
+                                .focusRequester(focusRequester)
+                                .then(
+                                    if (fieldValue.text.isNotEmpty()) {
+                                        Modifier.testTag("calculation_input")
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            decorator = TextFieldDecorator { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    if (fieldValue.text.isEmpty()) {
+                                        Text(
+                                            text = "0",
+                                            style = dynamicInputStyle.copy(color = placeholderColor),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .padding(end = 2.dp)
+                                                .testTag("calculation_input")
+                                        )
+                                    }
+                                    innerTextField()
                                 }
-                            ),
-                        decorator = TextFieldDecorator { innerTextField ->
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                if (fieldValue.text.isEmpty()) {
-                                    Text(
-                                        text = "0",
-                                        style = dynamicInputStyle.copy(color = placeholderColor),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier
-                                            .padding(end = 2.dp)
-                                            .testTag("calculation_input")
-                                    )
-                                }
-                                innerTextField()
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
 
@@ -2156,6 +2199,7 @@ fun LandscapeCalculatorLayout(
     result: String,
     isRadMode: Boolean,
     isInvMode: Boolean,
+    isResultState: Boolean = false,
     isCursorVisible: Boolean,
     activeLocale: Locale,
     decimalSeparator: String,
@@ -2275,8 +2319,8 @@ fun LandscapeCalculatorLayout(
                     fieldValue = inputFieldValue,
                     keypadEventCounter = keypadEventCounter,
                     cursorDismissSignal = cursorDismissSignal,
+                    isResultState = isResultState,
                     isCursorVisible = isCursorVisible,
-                    onDisplayTap = { viewModel.onDisplayTapped() },
                     activeLocale = activeLocale,
                     onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
