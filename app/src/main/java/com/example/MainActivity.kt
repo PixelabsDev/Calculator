@@ -405,14 +405,14 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                 DropdownMenuItem(
                                     text = {
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .wrapContentWidth(),
+                                            modifier = Modifier.wrapContentWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.menu_privacy_terms),
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier.wrapContentWidth()
                                             )
                                             Text("↗", color = iconColor.copy(alpha = 0.7f), fontSize = 12.sp)
@@ -442,6 +442,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     text = {
                                         Text(
                                             text = stringResource(R.string.menu_send_feedback),
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.wrapContentWidth()
                                         )
                                     },
@@ -457,6 +459,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     text = {
                                         Text(
                                             text = stringResource(R.string.menu_clear_history),
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.wrapContentWidth()
                                         )
                                     },
@@ -474,6 +478,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                             text = stringResource(
                                                 if (isRadMode) R.string.menu_switch_degrees else R.string.menu_switch_radians
                                             ),
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.wrapContentWidth()
                                         )
                                     },
@@ -2734,26 +2740,33 @@ fun DropMenuItemScreenshotBlock(
     DropdownMenuItem(
         text = {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentWidth(),
+                modifier = Modifier.wrapContentWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = stringResource(R.string.menu_block_screenshots),
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.wrapContentWidth()
                 )
                 Box(
                     modifier = Modifier
+                        .defaultMinSize(minWidth = 36.dp)
+                        .wrapContentWidth()
                         .clip(RoundedCornerShape(6.dp))
                         .background(
                             if (isScreenshotBlocked) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest
                         )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = stringResource(if (isScreenshotBlocked) R.string.status_on else R.string.status_off),
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.wrapContentWidth(),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = if (isScreenshotBlocked) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,

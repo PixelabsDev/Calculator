@@ -2,9 +2,9 @@
     <string name="app_name">Calculadora</string>
 
     <!-- Overflow Menu -->
-    <string name="menu_privacy_terms">Privacidad y condiciones</string>
-    <string name="menu_block_screenshots">Bloquear capturas de pantalla</string>
-    <string name="menu_send_feedback">Enviar comentarios</string>
+    <string name="menu_privacy_terms">Privacidad</string>
+    <string name="menu_block_screenshots">Bloquear capturas</string>
+    <string name="menu_send_feedback">Comentarios</string>
     <string name="menu_clear_history">Borrar historial</string>
     <string name="menu_switch_radians">Cambiar a radianes</string>
     <string name="menu_switch_degrees">Cambiar a grados</string>
@@ -20,8 +20,8 @@
     <!-- Mode & Status Badges -->
     <string name="mode_scientific">Científica</string>
     <string name="mode_basic">Básica</string>
-    <string name="status_on">ACT.</string>
-    <string name="status_off">DES.</string>
+    <string name="status_on">SÍ</string>
+    <string name="status_off">NO</string>
 
     <!-- Accessibility Content Descriptions -->
     <string name="desc_history">Historial de cálculos</string>

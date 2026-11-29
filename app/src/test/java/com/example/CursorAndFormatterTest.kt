@@ -633,14 +633,21 @@ class CursorAndFormatterTest {
             assertTrue(viewModel.isResultState.value)
             assertFalse(viewModel.isCursorVisible.value)
 
-            // 3-dot overflow menu displays localized French strings
+            // 3-dot overflow menu displays compact localized French strings & short badge
             composeTestRule.onNodeWithTag("more_options_button").performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithText(app.getString(R.string.menu_privacy_terms)).assertIsDisplayed()
-            composeTestRule.onNodeWithText(app.getString(R.string.menu_block_screenshots)).assertIsDisplayed()
-            composeTestRule.onNodeWithText(app.getString(R.string.menu_send_feedback)).assertIsDisplayed()
+            composeTestRule.onNodeWithText("Confidentialité").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Bloquer captures").assertIsDisplayed()
+            composeTestRule.onNodeWithText("NON").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Commentaires").assertIsDisplayed()
             composeTestRule.onNodeWithText(app.getString(R.string.menu_clear_history)).assertIsDisplayed()
             composeTestRule.onNodeWithText(app.getString(R.string.menu_switch_radians)).assertIsDisplayed()
+
+            composeTestRule.onNodeWithTag("menu_block_screenshots").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("more_options_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText("OUI").assertIsDisplayed()
         } finally {
             Locale.setDefault(prevLocale)
         }
@@ -747,6 +754,36 @@ class CursorAndFormatterTest {
                     assertEquals("Mismatch for $tag error resource", expected, ctx.resources.getString(id))
                 }
                 assertTrue(ctx.resources.getString(R.string.feedback_type_suggestion).isNotBlank())
+            }
+
+            // Verify compact menu titles and short toggle pills across all 5 locales
+            val statusSpecs = mapOf(
+                "en" to ("ON" to "OFF"),
+                "fr" to ("OUI" to "NON"),
+                "es" to ("SÍ" to "NO"),
+                "de" to ("AN" to "AUS"),
+                "hi" to ("चालू" to "बंद")
+            )
+            statusSpecs.forEach { (tag, pair) ->
+                val ctx = app.createConfigurationContext(
+                    Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+                )
+                assertEquals("status_on mismatch for $tag", pair.first, ctx.resources.getString(R.string.status_on))
+                assertEquals("status_off mismatch for $tag", pair.second, ctx.resources.getString(R.string.status_off))
+            }
+
+            val compactMenuSpecs = mapOf(
+                "fr" to Triple("Confidentialité", "Bloquer captures", "Commentaires"),
+                "es" to Triple("Privacidad", "Bloquear capturas", "Comentarios"),
+                "de" to Triple("Datenschutz", "Screenshots blockieren", "Feedback")
+            )
+            compactMenuSpecs.forEach { (tag, expected) ->
+                val ctx = app.createConfigurationContext(
+                    Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+                )
+                assertEquals(expected.first, ctx.resources.getString(R.string.menu_privacy_terms))
+                assertEquals(expected.second, ctx.resources.getString(R.string.menu_block_screenshots))
+                assertEquals(expected.third, ctx.resources.getString(R.string.menu_send_feedback))
             }
         } finally {
             Locale.setDefault(prevLocale)
