@@ -149,8 +149,15 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _cursorDismissSignal = MutableStateFlow(0)
     val cursorDismissSignal: StateFlow<Int> = _cursorDismissSignal.asStateFlow()
 
-    private val _isEvaluated = MutableStateFlow(false)
-    val isEvaluated: StateFlow<Boolean> = _isEvaluated.asStateFlow()
+    private val _isResultState = MutableStateFlow(false)
+    val isResultState: StateFlow<Boolean> = _isResultState.asStateFlow()
+
+    // Compatibility alias preserved for existing callers and tests
+    val isEvaluated: StateFlow<Boolean>
+        get() = isResultState
+
+    private val _isCursorVisible = MutableStateFlow(true)
+    val isCursorVisible: StateFlow<Boolean> = _isCursorVisible.asStateFlow()
 
     private val _resultState = MutableStateFlow("")
     val resultState: StateFlow<String> = _resultState.asStateFlow()
@@ -221,7 +228,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             selection = TextRange(snappedCursor)
         )
         _inputState.value = newText
-        _isEvaluated.value = evaluated
+        _isResultState.value = evaluated
+        _isCursorVisible.value = !evaluated
     }
 
     /**
@@ -259,25 +267,34 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             val snappedEnd = snapCursorOutOfFunctionTokens(newValue.text, newValue.selection.end)
             val updated = newValue.copy(selection = TextRange(snappedStart, snappedEnd))
             if (updated.selection != current.selection) {
-                _isEvaluated.value = false
+                _isResultState.value = false
+                _isCursorVisible.value = true
             }
             _inputFieldState.value = updated
             return
         }
 
-        // Physical keyboard / paste edits: normalize operators and strip thousands commas
-        val cleaned = newValue.text
-            .replace(",", "")
-            .replace("*", "×")
-            .replace("/", "÷")
+        // Physical keyboard / paste edits: normalize operators and localized decimal/grouping separators
+        val cleaned = ExpressionFormatter.normalizeLocalizedInput(newValue.text)
         val cursor = newValue.selection.end.coerceIn(0, cleaned.length)
         updateInputField(cleaned, cursor)
     }
 
     fun setInput(expression: String) {
-        val cleaned = expression.replace(",", "")
+        val cleaned = ExpressionFormatter.normalizeLocalizedInput(expression)
         updateInputField(cleaned, cleaned.length)
         _cursorDismissSignal.value += 1
+    }
+
+    /**
+     * Exits static post-evaluation state when the user explicitly taps the display bounds,
+     * restoring the blinking cursor at the tapped index.
+     */
+    fun onDisplayTapped() {
+        if (_isResultState.value || !_isCursorVisible.value) {
+            _isResultState.value = false
+            _isCursorVisible.value = true
+        }
     }
 
     /**
@@ -290,7 +307,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val snapped = snapCursorOutOfFunctionTokens(current.text, clamped)
         if (current.selection != TextRange(snapped)) {
             _inputFieldState.value = current.copy(selection = TextRange(snapped))
-            _isEvaluated.value = false
+        }
+        if (current.text.isNotEmpty() || _isResultState.value) {
+            _isResultState.value = false
+            _isCursorVisible.value = true
         }
         if (dismissHandle) {
             _cursorDismissSignal.value += 1
@@ -331,14 +351,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         _themeMode.value = mode
     }
 
-    fun handleKeyPress(key: String) {
+    fun handleKeyPress(rawKey: String) {
+        val decimalSepStr = ExpressionFormatter.localeSeparators().first.toString()
+        val key = if (rawKey == decimalSepStr || rawKey == ",") "." else rawKey
         _keypadEventCounter.value += 1
         val field = _inputFieldState.value
         val current = field.text
         val selStart = min(field.selection.start, field.selection.end).coerceIn(0, current.length)
         val selEnd = max(field.selection.start, field.selection.end).coerceIn(0, current.length)
         val hasSelection = selStart != selEnd
-        val isPostEvaluated = _isEvaluated.value
+        val isInResultState = _isResultState.value
 
         when (key) {
             "AC" -> {
@@ -353,7 +375,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     return
                 }
                 if (selStart == 0) {
-                    _isEvaluated.value = false
+                    _isResultState.value = false
+                    _isCursorVisible.value = true
                     return
                 }
 
@@ -406,7 +429,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     updateInputField(formattedResult, formattedResult.length, evaluated = true)
                     _resultState.value = ""
                 } catch (e: Throwable) {
-                    _isEvaluated.value = false
+                    _isResultState.value = false
+                    _isCursorVisible.value = true
                     _resultState.value = e.message ?: "Error"
                 }
                 return
@@ -415,7 +439,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
         // After evaluation (with no active selection), digits, decimals, constants, and prefix
         // functions start a fresh calculation; operators keep the evaluated result as operand 1.
-        val shouldStartFresh = isPostEvaluated &&
+        val shouldStartFresh = isInResultState &&
             !hasSelection &&
             (current == "Error" || isFreshStartKey(key))
         val before = if (shouldStartFresh) "" else current.substring(0, selStart)

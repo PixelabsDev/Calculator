@@ -6,11 +6,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 /**
- * Formats arithmetic expressions with standard thousands comma grouping on the display layer
- * (e.g. "1000×1000" -> "1,000×1,000") while keeping the underlying raw string untouched
- * for [ExpressionParser] and maintaining exact bidirectional cursor offset mapping.
+ * Formats arithmetic expressions with locale-aware grouping and decimal separators on the
+ * presentation layer (e.g. "1000×1000" -> "1,000×1,000" in en-US, "2.5+2.5" -> "2,5+2,5" in fr-FR)
+ * while keeping the underlying raw string canonical with '.' for [ExpressionParser] and Room DB.
  */
 object ExpressionFormatter {
 
@@ -19,6 +21,78 @@ object ExpressionFormatter {
         val origToTrans: IntArray,
         val transToOrig: IntArray
     )
+
+    fun localeSeparators(locale: Locale = Locale.getDefault()): Pair<Char, Char> {
+        val symbols = DecimalFormatSymbols.getInstance(locale)
+        return symbols.decimalSeparator to symbols.groupingSeparator
+    }
+
+    /**
+     * Normalizes localized clipboard/keyboard input into canonical arithmetic syntax using '.'
+     * as the decimal separator and strips locale grouping separators safely.
+     */
+    fun normalizeLocalizedInput(raw: String, locale: Locale = Locale.getDefault()): String {
+        val (decimalSep, groupingSep) = localeSeparators(locale)
+        var cleaned = raw
+            .replace("\u202F", "")
+            .replace("\u00A0", "")
+            .replace("*", "×")
+            .replace("/", "÷")
+
+        if (decimalSep == ',') {
+            // In locales like de-DE/es-ES where grouping is '.', strip grouping dots only when ','
+            // is present so canonical dot-decimal internal strings are never stripped by mistake.
+            if (groupingSep == '.' && cleaned.contains(',')) {
+                cleaned = cleaned.replace(".", "")
+            } else if (groupingSep != '.' && groupingSep != ',') {
+                cleaned = cleaned.replace(groupingSep.toString(), "")
+            }
+            cleaned = cleaned.replace(',', '.')
+        } else {
+            if (groupingSep != decimalSep) {
+                cleaned = cleaned.replace(groupingSep.toString(), "")
+            }
+            if (decimalSep != '.') {
+                cleaned = cleaned.replace(decimalSep, '.')
+            }
+        }
+        return cleaned
+    }
+
+    /**
+     * Normalizes an expression (canonical dot-decimal OR localized display input) right before
+     * parsing/evaluating in [ExpressionParser].
+     */
+    fun normalizeForEvaluation(expression: String, locale: Locale = Locale.getDefault()): String {
+        val (decimalSep, groupingSep) = localeSeparators(locale)
+        var normalized = expression
+            .replace("\u202F", "")
+            .replace("\u00A0", "")
+            .replace(" ", "")
+
+        if (decimalSep == ',') {
+            if (groupingSep == '.' && normalized.contains(',')) {
+                normalized = normalized.replace(".", "")
+            } else if (groupingSep != '.' && groupingSep != ',' && !groupingSep.isWhitespace()) {
+                normalized = normalized.replace(groupingSep.toString(), "")
+            }
+            normalized = normalized.replace(',', '.')
+        } else {
+            if (groupingSep != decimalSep) {
+                normalized = normalized.replace(groupingSep.toString(), "")
+            }
+            if (decimalSep != '.') {
+                normalized = normalized.replace(decimalSep, '.')
+            }
+        }
+
+        return normalized
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace("sin⁻¹", "asin")
+            .replace("cos⁻¹", "acos")
+            .replace("tan⁻¹", "atan")
+    }
 
     /**
      * Returns ascending raw character indices where thousands separator commas should be inserted.
@@ -55,29 +129,30 @@ object ExpressionFormatter {
         return positions
     }
 
-    fun formatForDisplay(raw: String): String {
+    fun formatForDisplay(raw: String, locale: Locale = Locale.getDefault()): String {
         if (raw.isEmpty()) return raw
-        return formatWithMapping(raw).formattedText
+        return formatWithMapping(raw, locale).formattedText
     }
 
     /**
      * Formats evaluated preview/result strings while skipping prose error messages
      * (e.g. "Division by zero", "tan(90°) is undefined").
      */
-    fun formatResultForDisplay(rawResult: String): String {
+    fun formatResultForDisplay(rawResult: String, locale: Locale = Locale.getDefault()): String {
         if (rawResult.isEmpty()) return rawResult
         if (rawResult.any { it.isLetter() && it != 'e' && it != 'E' }) {
             return rawResult
         }
-        return formatForDisplay(rawResult)
+        return formatForDisplay(rawResult, locale)
     }
 
-    fun formatWithMapping(raw: String): FormattedMapping {
+    fun formatWithMapping(raw: String, locale: Locale = Locale.getDefault()): FormattedMapping {
         val len = raw.length
         if (len == 0) {
             return FormattedMapping("", intArrayOf(0), intArrayOf(0))
         }
 
+        val (decimalSep, groupingSep) = localeSeparators(locale)
         val commaPositions = findCommaInsertionPositions(raw)
         val out = StringBuilder(len + commaPositions.size)
         val origToTrans = IntArray(len + 1)
@@ -87,12 +162,13 @@ object ExpressionFormatter {
         for (i in 0 until len) {
             origToTrans[i] = out.length
             transToOrigList.add(i)
-            out.append(raw[i])
+            val ch = raw[i]
+            out.append(if (ch == '.') decimalSep else ch)
 
             val boundary = i + 1
             while (commaIdx < commaPositions.size && commaPositions[commaIdx] == boundary) {
                 transToOrigList.add(boundary)
-                out.append(',')
+                out.append(groupingSep)
                 commaIdx++
             }
         }
@@ -173,22 +249,40 @@ object DisplayTypographyScaler {
 
 /**
  * OutputTransformation for Compose Foundation `BasicTextField(state = TextFieldState)`
- * that renders thousands commas cleanly while preserving native cursor drag & selection offsets.
+ * that renders locale grouping and decimal separators while keeping raw state invariant.
  */
-class ThousandsOutputTransformation : OutputTransformation {
+class ThousandsOutputTransformation(
+    private val localeProvider: () -> Locale = { Locale.getDefault() }
+) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
-        val positions = ExpressionFormatter.findCommaInsertionPositions(asCharSequence())
+        val (decimalSep, groupingSep) = ExpressionFormatter.localeSeparators(localeProvider())
+        val text = asCharSequence()
+        val positions = ExpressionFormatter.findCommaInsertionPositions(text)
+
+        // Length-preserving '.' -> decimalSeparator swap first so grouping indices stay aligned
+        if (decimalSep != '.') {
+            val decimalStr = decimalSep.toString()
+            for (i in 0 until text.length) {
+                if (text[i] == '.') {
+                    replace(i, i + 1, decimalStr)
+                }
+            }
+        }
+
+        val groupingStr = groupingSep.toString()
         for (i in positions.indices.reversed()) {
             val pos = positions[i]
-            replace(pos, pos, ",")
+            replace(pos, pos, groupingStr)
         }
     }
 }
 
-class ThousandsSeparatorVisualTransformation : VisualTransformation {
+class ThousandsSeparatorVisualTransformation(
+    private val localeProvider: () -> Locale = { Locale.getDefault() }
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
-        val mappingResult = ExpressionFormatter.formatWithMapping(raw)
+        val mappingResult = ExpressionFormatter.formatWithMapping(raw, localeProvider())
 
         val offsetMapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int {

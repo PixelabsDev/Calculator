@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Rechner</string>
+    <string name="menu_privacy_terms">Datenschutz &amp; Bedingungen</string>
+    <string name="menu_block_screenshots">Screenshots blockieren</string>
+    <string name="menu_send_feedback">Feedback senden</string>
+    <string name="menu_clear_history">Verlauf löschen</string>
+    <string name="menu_switch_radians">Zu Bogenmaß wechseln</string>
+    <string name="menu_switch_degrees">Zu Grad wechseln</string>
+</resources>

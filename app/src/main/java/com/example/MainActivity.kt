@@ -66,9 +66,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.magnifier
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -134,6 +136,7 @@ import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -161,6 +164,7 @@ import com.example.calculator.ThousandsOutputTransformation
 import com.example.data.HistoryEntry
 import com.example.report.ReportIssueDialog
 import com.example.ui.theme.MyApplicationTheme
+import java.util.Locale
 
 val LocalButtonAspectRatio = compositionLocalOf { 1f }
 
@@ -212,6 +216,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun resolveDisplayLocale(configuration: Configuration): Locale {
+    val defaultLocale = Locale.getDefault()
+    val configLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        if (!configuration.locales.isEmpty) configuration.locales[0] else null
+    } else {
+        @Suppress("DEPRECATION")
+        configuration.locale
+    }
+    return if (configLocale != null &&
+        defaultLocale.language == Locale.ENGLISH.language &&
+        configLocale.language != Locale.ENGLISH.language
+    ) {
+        configLocale
+    } else {
+        defaultLocale
+    }
+}
+
 @Composable
 fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val context = LocalContext.current
@@ -219,6 +241,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val inputFieldValue by viewModel.inputFieldState.collectAsState()
     val keypadEventCounter by viewModel.keypadEventCounter.collectAsState()
     val cursorDismissSignal by viewModel.cursorDismissSignal.collectAsState()
+    val isCursorVisible by viewModel.isCursorVisible.collectAsState()
     val result by viewModel.resultState.collectAsState()
     val isRadMode by viewModel.isRadMode.collectAsState()
     val isInvMode by viewModel.isInvMode.collectAsState()
@@ -232,6 +255,10 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val currentLocale = remember(configuration) { resolveDisplayLocale(configuration) }
+    val decimalSeparator = remember(currentLocale) {
+        ExpressionFormatter.localeSeparators(currentLocale).first.toString()
+    }
 
     // Adaptive Material You theming: Android 12+ dynamic wallpaper palette, pre-Android 10 defaults to Dark fallback
     val themeMode by viewModel.themeMode.collectAsState()
@@ -364,16 +391,22 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             DropdownMenu(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false },
-                                shape = RoundedCornerShape(28.dp)
+                                shape = RoundedCornerShape(28.dp),
+                                modifier = Modifier.wrapContentWidth()
                             ) {
                                 DropdownMenuItem(
                                     text = {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .wrapContentWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Privacy Policy & Terms")
+                                            Text(
+                                                text = stringResource(R.string.menu_privacy_terms),
+                                                modifier = Modifier.wrapContentWidth()
+                                            )
                                             Text("↗", color = iconColor.copy(alpha = 0.7f), fontSize = 12.sp)
                                         }
                                     },
@@ -386,7 +419,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                         } catch (_: Exception) {}
                                         showMenu = false
                                     },
-                                    modifier = Modifier.testTag("menu_privacy_terms")
+                                    modifier = Modifier
+                                        .wrapContentWidth()
+                                        .testTag("menu_privacy_terms")
                                 )
                                 DropMenuItemScreenshotBlock(
                                     isScreenshotBlocked = isScreenshotBlocked,
@@ -396,26 +431,47 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Send Feedback") },
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.menu_send_feedback),
+                                            modifier = Modifier.wrapContentWidth()
+                                        )
+                                    },
                                     onClick = {
                                         showReportDialog = true
                                         showMenu = false
                                     },
-                                    modifier = Modifier.testTag("menu_report_issue")
+                                    modifier = Modifier
+                                        .wrapContentWidth()
+                                        .testTag("menu_report_issue")
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Clear History") },
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.menu_clear_history),
+                                            modifier = Modifier.wrapContentWidth()
+                                        )
+                                    },
                                     onClick = {
                                         viewModel.clearHistory()
                                         showMenu = false
-                                    }
+                                    },
+                                    modifier = Modifier.wrapContentWidth()
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (isRadMode) "Switch to Degrees" else "Switch to Radians") },
+                                    text = {
+                                        Text(
+                                            text = stringResource(
+                                                if (isRadMode) R.string.menu_switch_degrees else R.string.menu_switch_radians
+                                            ),
+                                            modifier = Modifier.wrapContentWidth()
+                                        )
+                                    },
                                     onClick = {
                                         viewModel.toggleRadMode()
                                         showMenu = false
-                                    }
+                                    },
+                                    modifier = Modifier.wrapContentWidth()
                                 )
                             }
                         }
@@ -532,7 +588,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                             horizontalAlignment = Alignment.End
                                         ) {
                                             Text(
-                                                text = ExpressionFormatter.formatForDisplay(item.expression),
+                                                text = ExpressionFormatter.formatForDisplay(item.expression, currentLocale),
                                                 style = MaterialTheme.typography.bodyLarge.copy(
                                                     color = colorScheme.onSurfaceVariant,
                                                     fontSize = 20.sp,
@@ -546,7 +602,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                text = ExpressionFormatter.formatResultForDisplay(item.result),
+                                                text = ExpressionFormatter.formatResultForDisplay(item.result, currentLocale),
                                                 style = MaterialTheme.typography.headlineLarge.copy(
                                                     color = colorScheme.onSurface,
                                                     fontWeight = FontWeight.SemiBold,
@@ -585,8 +641,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         )
 
                         val rawPreviewText = if (result.isNotEmpty()) result else if (input.isNotEmpty()) input else "0"
-                        val currentPreviewText = remember(rawPreviewText) {
-                            ExpressionFormatter.formatResultForDisplay(rawPreviewText)
+                        val currentPreviewText = remember(rawPreviewText, currentLocale) {
+                            ExpressionFormatter.formatResultForDisplay(rawPreviewText, currentLocale)
                         }
                         val bottomPreviewScroll = rememberScrollState()
                         LaunchedEffect(currentPreviewText) {
@@ -746,6 +802,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     fieldValue = inputFieldValue,
                                     keypadEventCounter = keypadEventCounter,
                                     cursorDismissSignal = cursorDismissSignal,
+                                    isCursorVisible = isCursorVisible,
+                                    onDisplayTap = { viewModel.onDisplayTapped() },
+                                    activeLocale = currentLocale,
                                     onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
                                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
                                     previewResult = result,
@@ -1128,11 +1187,12 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             ) { viewModel.handleKeyPress("0") }
 
                             KeypadButton(
-                                label = ".",
+                                label = decimalSeparator,
                                 bgColor = numberBtnBg,
                                 txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress(".") }
+                                modifier = Modifier.weight(1f),
+                                testTagOverride = "btn_."
+                            ) { viewModel.handleKeyPress(decimalSeparator) }
 
                             // Beautiful interactive backspace
                             val backspaceInteraction = remember { MutableInteractionSource() }
@@ -1189,6 +1249,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                 result = result,
                 isRadMode = isRadMode,
                 isInvMode = isInvMode,
+                isCursorVisible = isCursorVisible,
+                activeLocale = currentLocale,
+                decimalSeparator = decimalSeparator,
                 colors = calcColors,
                 focusRequester = expressionFocusRequester
             )
@@ -1536,6 +1599,7 @@ fun KeypadButton(
     fontWeight: FontWeight = FontWeight.Medium,
     shape: androidx.compose.ui.graphics.Shape = CircleShape,
     fontSize: androidx.compose.ui.unit.TextUnit = 20.sp,
+    testTagOverride: String? = null,
     onClick: () -> Unit
 ) {
     val buttonAspectRatio = LocalButtonAspectRatio.current
@@ -1598,7 +1662,7 @@ fun KeypadButton(
                     else -> label
                 }
             }
-            .testTag("btn_$label"),
+            .testTag(testTagOverride ?: "btn_$label"),
         contentAlignment = Alignment.Center
     ) {
         val effectiveFontSize = remember(fontSize, buttonAspectRatio, label) {
@@ -1690,6 +1754,9 @@ fun CalculatorExpressionDisplay(
     fieldValue: TextFieldValue,
     keypadEventCounter: Int,
     cursorDismissSignal: Int,
+    isCursorVisible: Boolean = true,
+    onDisplayTap: () -> Unit = {},
+    activeLocale: Locale = Locale.getDefault(),
     onFieldValueChange: (TextFieldValue) -> Unit,
     onEdgeTapSnapCursor: (Int) -> Unit,
     previewResult: String,
@@ -1712,7 +1779,12 @@ fun CalculatorExpressionDisplay(
             initialSelection = fieldValue.selection
         )
     }
-    val outputTransformation = remember { ThousandsOutputTransformation() }
+    val latestLocale by rememberUpdatedState(activeLocale)
+    val latestOnDisplayTap by rememberUpdatedState(onDisplayTap)
+    val latestOnEdgeTapSnapCursor by rememberUpdatedState(onEdgeTapSnapCursor)
+    val outputTransformation = remember {
+        ThousandsOutputTransformation(localeProvider = { latestLocale })
+    }
     val inputScrollState = rememberScrollState()
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -1791,11 +1863,11 @@ fun CalculatorExpressionDisplay(
         }
     }
 
-    val formattedInput = remember(fieldValue.text) {
-        if (fieldValue.text.isEmpty()) "0" else ExpressionFormatter.formatForDisplay(fieldValue.text)
+    val formattedInput = remember(fieldValue.text, activeLocale) {
+        if (fieldValue.text.isEmpty()) "0" else ExpressionFormatter.formatForDisplay(fieldValue.text, activeLocale)
     }
-    val formattedPreview = remember(previewResult) {
-        ExpressionFormatter.formatResultForDisplay(previewResult)
+    val formattedPreview = remember(previewResult, activeLocale) {
+        ExpressionFormatter.formatResultForDisplay(previewResult, activeLocale)
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -1903,6 +1975,7 @@ fun CalculatorExpressionDisplay(
                             // User long-pressed or scrubbed: keep native teardrop bubble & toolbar active
                             isHandleLikelyVisible = true
                         } else {
+                            latestOnDisplayTap()
                             val edgeZonePx = with(density) { 20.dp.toPx() }
                             val scrollOffset = inputScrollState.value.toFloat()
                             val layout = lastTextLayout
@@ -1917,13 +1990,17 @@ fun CalculatorExpressionDisplay(
                                 textLength = textFieldState.text.length
                             )
                             if (edgeTarget != null) {
-                                onEdgeTapSnapCursor(edgeTarget)
+                                latestOnEdgeTapSnapCursor(edgeTarget)
                             } else {
                                 isHandleLikelyVisible = true
                             }
                         }
                     }
                 }
+            }
+
+            val activeCursorBrush = remember(isCursorVisible, cursorColor) {
+                SolidColor(if (isCursorVisible) cursorColor else Color.Transparent)
             }
 
             InterceptPlatformTextInput(
@@ -1938,13 +2015,14 @@ fun CalculatorExpressionDisplay(
                         lineLimits = TextFieldLineLimits.SingleLine,
                         scrollState = inputScrollState,
                         textStyle = dynamicInputStyle,
-                        cursorBrush = SolidColor(cursorColor),
+                        cursorBrush = activeCursorBrush,
                         outputTransformation = outputTransformation,
                         onTextLayout = { getResult ->
                             lastTextLayout = getResult()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .magnifier(sourceCenter = { Offset.Unspecified })
                             .then(edgeAndScrubObserver)
                             .focusRequester(focusRequester)
                             .then(
@@ -2026,6 +2104,9 @@ fun LandscapeCalculatorLayout(
     result: String,
     isRadMode: Boolean,
     isInvMode: Boolean,
+    isCursorVisible: Boolean,
+    activeLocale: Locale,
+    decimalSeparator: String,
     colors: CalculatorColors,
     focusRequester: FocusRequester
 ) {
@@ -2137,6 +2218,9 @@ fun LandscapeCalculatorLayout(
                     fieldValue = inputFieldValue,
                     keypadEventCounter = keypadEventCounter,
                     cursorDismissSignal = cursorDismissSignal,
+                    isCursorVisible = isCursorVisible,
+                    onDisplayTap = { viewModel.onDisplayTapped() },
+                    activeLocale = activeLocale,
                     onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
                     previewResult = result,
@@ -2521,14 +2605,15 @@ fun LandscapeCalculatorLayout(
                             ) { viewModel.handleKeyPress("0") }
 
                             KeypadButton(
-                                label = ".",
+                                label = decimalSeparator,
                                 bgColor = numberBtnBg,
                                 txtColor = numberBtnTxt,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 fontWeight = FontWeight.Bold,
                                 shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress(".") }
+                                fontSize = numFontSize,
+                                testTagOverride = "btn_."
+                            ) { viewModel.handleKeyPress(decimalSeparator) }
 
                             // Backspace interactive button
                             val backspaceInteraction = remember { MutableInteractionSource() }
@@ -2597,11 +2682,16 @@ fun DropMenuItemScreenshotBlock(
     DropdownMenuItem(
         text = {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Block Screenshots")
+                Text(
+                    text = stringResource(R.string.menu_block_screenshots),
+                    modifier = Modifier.wrapContentWidth()
+                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -2622,7 +2712,9 @@ fun DropMenuItemScreenshotBlock(
             }
         },
         onClick = onToggle,
-        modifier = Modifier.testTag("menu_block_screenshots")
+        modifier = Modifier
+            .wrapContentWidth()
+            .testTag("menu_block_screenshots")
     )
 }
 

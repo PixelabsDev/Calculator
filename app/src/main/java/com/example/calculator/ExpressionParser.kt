@@ -24,15 +24,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
     fun evaluate(expression: String): Double {
         if (expression.isBlank()) return 0.0
 
-        // Normalize display separators, expression operators, and function names
-        str = expression
-            .replace(",", "")
-            .replace("×", "*")
-            .replace("÷", "/")
-            .replace("sin⁻¹", "asin")
-            .replace("cos⁻¹", "acos")
-            .replace("tan⁻¹", "atan")
-            .replace(" ", "")
+        // Normalize display separators, localized decimals, expression operators, and function names
+        str = ExpressionFormatter.normalizeForEvaluation(expression)
 
         // Auto-balance missing trailing parentheses if user left them open
         val openCount = str.count { it == '(' }
