@@ -11,6 +11,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
@@ -579,6 +585,7 @@ class CursorAndFormatterTest {
             val app = ApplicationProvider.getApplicationContext<Application>()
             val viewModel = CalculatorViewModel(app)
             var capturedCopyAction: (() -> Unit)? = null
+            var contextMenuRequested = false
             var currentToolbarStatus = TextToolbarStatus.Hidden
             val spyToolbar = object : TextToolbar {
                 override val status: TextToolbarStatus
@@ -599,9 +606,32 @@ class CursorAndFormatterTest {
                     currentToolbarStatus = TextToolbarStatus.Hidden
                 }
             }
+            val spyContextMenuToolbarProvider = object : TextContextMenuProvider {
+                override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+                    contextMenuRequested = true
+                    val closeSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    val session = object : TextContextMenuSession {
+                        override fun close() {
+                            closeSignal.complete(Unit)
+                        }
+                    }
+                    val copyItem = dataProvider.data().components
+                        .filterIsInstance<TextContextMenuItem>()
+                        .firstOrNull { it.key == TextContextMenuKeys.CopyKey }
+                    if (copyItem != null) {
+                        capturedCopyAction = {
+                            copyItem.onClick.invoke(session)
+                        }
+                    }
+                    closeSignal.await()
+                }
+            }
 
             composeTestRule.setContent {
-                CompositionLocalProvider(LocalTextToolbar provides spyToolbar) {
+                CompositionLocalProvider(
+                    LocalTextToolbar provides spyToolbar,
+                    LocalTextContextMenuToolbarProvider provides spyContextMenuToolbarProvider
+                ) {
                     CalculatorAppScreen(viewModel = viewModel)
                 }
             }
@@ -638,12 +668,16 @@ class CursorAndFormatterTest {
 
             // 4. Long-press selection via SelectionContainer opens Copy toolbar and copies "27,830" to clipboard
             composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
-                .performTouchInput { longClick(Offset(x = right - 12f, y = centerY)) }
+                .performTouchInput { longClick(Offset(x = right - 24f, y = centerY)) }
             composeTestRule.waitForIdle()
             assertTrue(viewModel.isResultState.value)
             assertEquals("27830", viewModel.inputState.value)
-            assertTrue("Long-press on read-only result must expose Copy action", capturedCopyAction != null)
+            assertTrue(
+                "Long-press on read-only result must expose Copy action (contextMenuRequested=$contextMenuRequested)",
+                capturedCopyAction != null
+            )
             capturedCopyAction?.invoke()
+            composeTestRule.waitForIdle()
             val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             assertEquals("27,830", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
