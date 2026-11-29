@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -22,10 +23,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.test.core.app.ApplicationProvider
+import com.example.calculator.CalculatorFormatException
+import com.example.calculator.CalculatorMathException
 import com.example.calculator.CalculatorViewModel
 import com.example.calculator.DisplayTypographyScaler
 import com.example.calculator.ExpressionFormatter
 import com.example.calculator.ExpressionParser
+import com.example.calculator.MathErrorType
 import com.example.calculator.ThousandsOutputTransformation
 import com.example.calculator.ThousandsSeparatorVisualTransformation
 import com.example.ui.theme.DarkPrimaryContainer
@@ -36,6 +40,7 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -110,8 +115,11 @@ class CursorAndFormatterTest {
     fun testPreviewFormattingPreservesErrorsAndFormatsNumbers() {
         assertEquals("1,000,000", ExpressionFormatter.formatResultForDisplay("1000000"))
         assertEquals("12,345.6789", ExpressionFormatter.formatResultForDisplay("12345.6789"))
-        assertEquals("Division by zero", ExpressionFormatter.formatResultForDisplay("Division by zero"))
-        assertEquals("tan(90°) is undefined", ExpressionFormatter.formatResultForDisplay("tan(90°) is undefined"))
+        assertEquals("Can't divide by zero", ExpressionFormatter.formatResultForDisplay("Can't divide by zero"))
+        assertEquals("Undefined", ExpressionFormatter.formatResultForDisplay("Undefined"))
+        assertEquals("Indéfini", ExpressionFormatter.formatResultForDisplay("Indéfini", Locale.FRANCE))
+        assertEquals("Teilung durch 0 unmöglich", ExpressionFormatter.formatResultForDisplay("Teilung durch 0 unmöglich", Locale.GERMANY))
+        assertEquals("शून्य से भाग संभव नहीं", ExpressionFormatter.formatResultForDisplay("शून्य से भाग संभव नहीं", Locale.forLanguageTag("hi")))
         assertEquals("1e12", ExpressionFormatter.formatResultForDisplay("1e12"))
     }
 
@@ -665,7 +673,27 @@ class CursorAndFormatterTest {
                 R.string.menu_send_feedback,
                 R.string.menu_clear_history,
                 R.string.menu_switch_radians,
-                R.string.menu_switch_degrees
+                R.string.menu_switch_degrees,
+                R.string.history_title,
+                R.string.history_empty_state,
+                R.string.history_current_expression,
+                R.string.history_clear_confirm,
+                R.string.feedback_dialog_title,
+                R.string.feedback_dialog_subtitle,
+                R.string.feedback_type_bug,
+                R.string.feedback_type_calculation,
+                R.string.feedback_type_general,
+                R.string.feedback_hint_summary,
+                R.string.feedback_hint_description,
+                R.string.feedback_hint_email,
+                R.string.feedback_checkbox_diagnostics,
+                R.string.feedback_checkbox_consent,
+                R.string.feedback_btn_submit,
+                R.string.feedback_btn_copy,
+                R.string.error_divide_by_zero,
+                R.string.error_undefined,
+                R.string.error_value_too_large,
+                R.string.error_format
             )
             val enCtx = app.createConfigurationContext(
                 Configuration(app.resources.configuration).apply { setLocale(Locale.ENGLISH) }
@@ -685,6 +713,183 @@ class CursorAndFormatterTest {
                     )
                 }
             }
+
+            // Verify cognate key and exact standardized error tokens across all 5 locales
+            val errorSpecs = mapOf(
+                "en" to listOf("Can't divide by zero", "Undefined", "Value too large", "Format error"),
+                "fr" to listOf("Division par zéro impossible", "Indéfini", "Valeur trop grande", "Format non valide"),
+                "de" to listOf("Teilung durch 0 unmöglich", "Undefiniert", "Wert zu groß", "Formatfehler"),
+                "es" to listOf("No se puede dividir entre cero", "Indefinido", "Valor demasiado grande", "Error de formato"),
+                "hi" to listOf("शून्य से भाग संभव नहीं", "अपरिभाषित", "मान बहुत बड़ा है", "प्रारूप त्रुटि")
+            )
+            val errorIds = listOf(
+                R.string.error_divide_by_zero,
+                R.string.error_undefined,
+                R.string.error_value_too_large,
+                R.string.error_format
+            )
+            errorSpecs.forEach { (tag, expectedTokens) ->
+                val ctx = app.createConfigurationContext(
+                    Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+                )
+                errorIds.zip(expectedTokens).forEach { (id, expected) ->
+                    assertEquals("Mismatch for $tag error resource", expected, ctx.resources.getString(id))
+                }
+                assertTrue(ctx.resources.getString(R.string.feedback_type_suggestion).isNotBlank())
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun consecutiveAndMalformedOperators_throwFormatError_whileValidUnaryAndKeypadReplaceWork() {
+        val parser = ExpressionParser(isRadMode = false)
+
+        // Malformed operator sequences must strictly throw CalculatorFormatException (never collapse to 10)
+        val invalidExpressions = listOf(
+            "5++5", "5 + + 5", "5+-5", "5--5", "5-+5",
+            "8×÷2", "8÷×2", "5×+2", "5+", "5-", "5×", "5÷", "5^",
+            "5×-", "--5", "+5", "()"
+        )
+        invalidExpressions.forEach { expr ->
+            assertThrows("Expected format error for '$expr'", CalculatorFormatException::class.java) {
+                parser.evaluate(expr)
+            }
+        }
+
+        // Valid unary negation & precedence remain intact
+        assertEquals(-5.0, parser.evaluate("-5"), 1e-9)
+        assertEquals(-10.0, parser.evaluate("5×-2"), 1e-9)
+        assertEquals(-2.5, parser.evaluate("5÷-2"), 1e-9)
+        assertEquals(0.04, parser.evaluate("5^-2"), 1e-9)
+        assertEquals(-25.0, parser.evaluate("-5^2"), 1e-9)
+        assertEquals(1.0, parser.evaluate("(-5)+6"), 1e-9)
+
+        // Standardized CalculatorMathException mapping
+        val divZero = assertThrows(CalculatorMathException::class.java) { parser.evaluate("5÷0") }
+        assertEquals(MathErrorType.DIVIDE_BY_ZERO, divZero.errorType)
+
+        val sqrtNeg = assertThrows(CalculatorMathException::class.java) { parser.evaluate("√(-2)") }
+        assertEquals(MathErrorType.UNDEFINED, sqrtNeg.errorType)
+
+        val logZero = assertThrows(CalculatorMathException::class.java) { parser.evaluate("log(0)") }
+        assertEquals(MathErrorType.UNDEFINED, logZero.errorType)
+
+        val factBig = assertThrows(CalculatorMathException::class.java) { parser.evaluate("9999999!") }
+        assertEquals(MathErrorType.VALUE_TOO_LARGE, factBig.errorType)
+
+        // ViewModel: manual edit creating 5++5 yields Format error on '=', NOT 10
+        composeTestRule.setContent {
+            CalculatorAppScreen(viewModel = viewModel)
+        }
+        viewModel.setInput("5+5+5")
+        viewModel.onInputFieldValueChange(TextFieldValue("5++5", selection = TextRange(2)))
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("5++5", viewModel.inputState.value)
+        composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true).assertTextEquals("Format error")
+
+        // ViewModel: keypad operator in-place replacement (+ then ×) continues to work smoothly
+        viewModel.handleKeyPress("AC")
+        listOf("5", "+", "×", "2", "=").forEach { key ->
+            composeTestRule.onNodeWithTag("btn_$key").performClick()
+        }
+        assertEquals("10", viewModel.inputState.value)
+    }
+
+    @Test
+    @Config(qualifiers = "fr")
+    fun frenchLocale_rendersFullHistoryFeedbackAndStandardizedErrorsWithoutEnglishFallback() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.FRANCE)
+        try {
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val localizedVm = CalculatorViewModel(app)
+            composeTestRule.setContent {
+                CalculatorAppScreen(viewModel = localizedVm)
+            }
+
+            // 1. Standardized French Math Errors (no clipping / verbose internal messages)
+            localizedVm.setInput("√(-2)")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
+                .assertTextEquals("Indéfini")
+
+            localizedVm.setInput("log(0)")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
+                .assertTextEquals("Indéfini")
+
+            localizedVm.setInput("5÷0")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
+                .assertTextEquals("Division par zéro impossible")
+
+            localizedVm.setInput("9999999!")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
+                .assertTextEquals("Valeur trop grande")
+
+            localizedVm.setInput("5++5")
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
+                .assertTextEquals("Format non valide")
+
+            // 2. French Empty History & Current expression bottom sheet
+            localizedVm.handleKeyPress("AC")
+            composeTestRule.onNodeWithTag("history_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText("Votre historique est vide.").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Expression actuelle").assertIsDisplayed()
+
+            // Return to calculator, compute 5 + 5 = 10, open History header & Clear confirm dialog
+            composeTestRule.onNodeWithTag("history_button").performClick()
+            listOf("5", "+", "5", "=").forEach { key ->
+                composeTestRule.onNodeWithTag("btn_$key").performClick()
+            }
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                localizedVm.historyState.value.isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag("history_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText("Historique").assertIsDisplayed()
+
+            // Verify Clear History confirmation dialog in French
+            composeTestRule.onNodeWithTag("more_options_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("menu_clear_history").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText("Effacer l'historique ?").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("cancel_clear_history_button").performClick()
+            composeTestRule.waitForIdle()
+
+            // Close history drawer and open Send Feedback modal dialog -> all strings in French
+            composeTestRule.onNodeWithTag("history_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("more_options_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("menu_report_issue").performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("dialog_report_issue").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Envoyer un commentaire").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Aidez-nous à améliorer la calculatrice Pixelabs").assertIsDisplayed()
+            composeTestRule.onNodeWithText("🐛 Rapport de bug").assertIsDisplayed()
+            composeTestRule.onNodeWithText("🧮 Calcul").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Objet / Résumé").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText("Détails et description").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText("Votre e-mail (facultatif)").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText(
+                app.getString(R.string.feedback_checkbox_diagnostics)
+            ).performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText(
+                app.getString(R.string.feedback_checkbox_consent)
+            ).performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText("Envoyer les commentaires").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText("✉️ E-mail").performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText("📋 Copier").performScrollTo().assertIsDisplayed()
         } finally {
             Locale.setDefault(prevLocale)
         }

@@ -1,9 +1,94 @@
 <resources>
     <string name="app_name">Rechner</string>
+
+    <!-- Overflow Menu -->
     <string name="menu_privacy_terms">Datenschutz &amp; Bedingungen</string>
     <string name="menu_block_screenshots">Screenshots blockieren</string>
     <string name="menu_send_feedback">Feedback senden</string>
     <string name="menu_clear_history">Verlauf löschen</string>
     <string name="menu_switch_radians">Zu Bogenmaß wechseln</string>
     <string name="menu_switch_degrees">Zu Grad wechseln</string>
+
+    <!-- History Screen & Bottom Sheet -->
+    <string name="history_title">Verlauf</string>
+    <string name="history_empty_state">Dein Verlauf ist leer.</string>
+    <string name="history_current_expression">Aktueller Ausdruck</string>
+    <string name="history_clear_confirm">Verlauf löschen?</string>
+    <string name="action_clear">Löschen</string>
+    <string name="action_cancel">Abbrechen</string>
+
+    <!-- Mode & Status Badges -->
+    <string name="mode_scientific">Wissenschaftlich</string>
+    <string name="mode_basic">Standard</string>
+    <string name="status_on">EIN</string>
+    <string name="status_off">AUS</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="desc_history">Rechenverlauf</string>
+    <string name="desc_toggle_theme">Design wechseln</string>
+    <string name="desc_more_options">Weitere Optionen</string>
+    <string name="desc_close">Schließen</string>
+    <string name="desc_invalid_email">Ungültiges E-Mail-Format</string>
+    <string name="desc_expand_scientific">Wissenschaftliche Tastatur erweitern</string>
+    <string name="desc_collapse_scientific">Wissenschaftliche Tastatur ausblenden</string>
+    <string name="desc_clear_all">Alles löschen</string>
+    <string name="desc_clear">Löschen</string>
+    <string name="desc_backspace">Rücktaste</string>
+    <string name="desc_equals">Gleich</string>
+    <string name="desc_plus">Plus</string>
+    <string name="desc_minus">Minus</string>
+    <string name="desc_multiply">Mal</string>
+    <string name="desc_divide">Geteilt</string>
+    <string name="desc_power">Hoch</string>
+    <string name="desc_square_root">Quadratwurzel</string>
+    <string name="desc_pi">Pi</string>
+    <string name="desc_percentage">Prozent</string>
+    <string name="desc_factorial">Fakultät</string>
+
+    <!-- Feedback Modal Dialog -->
+    <string name="feedback_dialog_title">Feedback senden</string>
+    <string name="feedback_dialog_subtitle">Hilf uns, den Pixelabs-Rechner zu verbessern</string>
+    <string name="feedback_type_label">Feedback-Typ</string>
+    <string name="feedback_type_bug">Fehlerbericht</string>
+    <string name="feedback_type_calculation">Berechnung</string>
+    <string name="feedback_type_suggestion">Vorschlag</string>
+    <string name="feedback_type_general">Feedback</string>
+    <string name="feedback_hint_summary">Betreff / Zusammenfassung</string>
+    <string name="feedback_placeholder_summary">z. B. Prozentrechnungsformel</string>
+    <string name="feedback_hint_description">Details &amp; Beschreibung</string>
+    <string name="feedback_placeholder_description">Beschreibe das Problem, die Formel oder den Vorschlag...</string>
+    <string name="feedback_hint_email">Deine E-Mail (optional, für Rückfragen)</string>
+    <string name="feedback_placeholder_email">du@domain.de</string>
+    <string name="feedback_checkbox_diagnostics">Systemdiagnose (Android-Version &amp; Gerätemodell) zur Fehlerbehebung beifügen</string>
+    <string name="feedback_checkbox_consent">Ich stimme freiwillig zu, dieses Feedback zur Verbesserung der App gemäß unserer Datenschutzrichtlinie &amp; Bedingungen zu teilen.</string>
+    <string name="feedback_btn_submit">Feedback senden</string>
+    <string name="feedback_btn_submitting">Wird gesendet...</string>
+    <string name="feedback_btn_email">E-Mail</string>
+    <string name="feedback_btn_copy">Kopieren</string>
+    <string name="feedback_btn_done">Fertig</string>
+    <string name="feedback_success_title">Feedback gespeichert!</string>
+    <string name="feedback_default_title">Nutzer-Feedback</string>
+    <string name="feedback_no_details">(Keine Details eingegeben)</string>
+    <string name="feedback_toast_enter_details">Bitte gib zuerst Details ein</string>
+    <string name="feedback_error_invalid_email">Bitte gib eine gültige E-Mail-Adresse ein (z. B. name@domain.de)</string>
+    <string name="feedback_toast_invalid_email">Bitte gib eine gültige E-Mail-Adresse ein</string>
+    <string name="feedback_no_email_client">Keine E-Mail-App gefunden. Nutze stattdessen „Kopieren“.</string>
+    <string name="feedback_clipboard_label">Rechner-Feedback</string>
+    <string name="feedback_copied_toast">Feedback-Details kopiert!</string>
+    <string name="feedback_diagnostics_header">Angehängte Diagnosedaten:</string>
+    <string name="feedback_diagnostics_body">• App-Version: %1$s\n• OS: Android %2$s (API %3$d)\n• Gerät: %4$s\n• Winkelmodus: %5$s</string>
+    <string name="feedback_submit_success">Vielen Dank für dein Feedback! Deine Rückmeldung wurde erfolgreich übermittelt.</string>
+    <string name="feedback_submit_failed">Senden fehlgeschlagen. Prüfe deine Internetverbindung oder nutze E-Mail.</string>
+    <string name="feedback_error_server_status">Serverstatus (%1$d). Bitte erneut versuchen oder E-Mail nutzen.</string>
+    <string name="feedback_error_no_internet">Keine Internetverbindung. Prüfe dein Netzwerk oder sende per E-Mail / Kopieren.</string>
+    <string name="feedback_error_timeout">Zeitüberschreitung der Verbindung. Prüfe dein Netzwerk oder nutze E-Mail.</string>
+    <string name="feedback_error_connect_failed">Verbindung fehlgeschlagen. Prüfe deine Internetverbindung oder nutze E-Mail.</string>
+    <string name="feedback_error_network">Netzwerkfehler. Prüfe deine Verbindung oder sende per E-Mail.</string>
+    <string name="feedback_error_unexpected">Unerwarteter Fehler aufgetreten. Bitte E-Mail oder Kopieren nutzen.</string>
+
+    <!-- Standardized Mathematical Error Tokens -->
+    <string name="error_divide_by_zero">Teilung durch 0 unmöglich</string>
+    <string name="error_undefined">Undefiniert</string>
+    <string name="error_value_too_large">Wert zu groß</string>
+    <string name="error_format">Formatfehler</string>
 </resources>

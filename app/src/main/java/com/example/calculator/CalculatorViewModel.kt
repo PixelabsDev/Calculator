@@ -6,6 +6,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.AppDatabase
 import com.example.data.HistoryEntry
 import com.example.data.HistoryRepository
@@ -83,10 +84,13 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 isRadMode = _isRadMode.value
             )
             val result = reportManager.submitReportToSheet(report)
+            val app = getApplication<Application>()
             _reportSubmitState.value = if (result.isSuccess) {
-                ReportSubmitState.Success("Thank you for your feedback! Your response has been submitted successfully.")
+                ReportSubmitState.Success(app.getString(R.string.feedback_submit_success))
             } else {
-                ReportSubmitState.Error(result.exceptionOrNull()?.localizedMessage ?: "Failed to submit. Please check your internet connection or use Email.")
+                ReportSubmitState.Error(
+                    result.exceptionOrNull()?.localizedMessage ?: app.getString(R.string.feedback_submit_failed)
+                )
             }
         }
     }
@@ -162,6 +166,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _resultState = MutableStateFlow("")
     val resultState: StateFlow<String> = _resultState.asStateFlow()
 
+    private val _errorResId = MutableStateFlow<Int?>(null)
+    val errorResId: StateFlow<Int?> = _errorResId.asStateFlow()
+
     private val _isRadMode = MutableStateFlow(false) // Default: Deg mode
     val isRadMode: StateFlow<Boolean> = _isRadMode.asStateFlow()
 
@@ -174,6 +181,31 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private fun setResultPreview(text: String) {
+        _errorResId.value = null
+        _resultState.value = text
+    }
+
+    private fun resolveErrorResId(t: Throwable): Int {
+        return when (t) {
+            is CalculatorMathException -> when (t.errorType) {
+                MathErrorType.DIVIDE_BY_ZERO -> R.string.error_divide_by_zero
+                MathErrorType.UNDEFINED -> R.string.error_undefined
+                MathErrorType.VALUE_TOO_LARGE -> R.string.error_value_too_large
+                MathErrorType.FORMAT -> R.string.error_format
+            }
+            is CalculatorFormatException, is IllegalArgumentException -> R.string.error_format
+            is ArithmeticException -> R.string.error_undefined
+            else -> R.string.error_format
+        }
+    }
+
+    private fun setErrorPreview(t: Throwable) {
+        val resId = resolveErrorResId(t)
+        _errorResId.value = resId
+        _resultState.value = getApplication<Application>().getString(resId)
+    }
+
     init {
         // Collect both input values and angle mode to provide live, reactive calculation previews
         viewModelScope.launch {
@@ -181,7 +213,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 Pair(currentInput, isRad)
             }.collect { (currentInput, isRad) ->
                 if (currentInput.isEmpty()) {
-                    _resultState.value = ""
+                    setResultPreview("")
                     return@collect
                 }
                 try {
@@ -197,19 +229,19 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     val doubleVal = parseInput.toDoubleOrNull()
                     val isSingleConstant = parseInput == "π" || parseInput == "e"
                     if (doubleVal != null || isSingleConstant) {
-                        _resultState.value = ""
+                        setResultPreview("")
                         return@collect
                     }
 
                     val parser = ExpressionParser(isRad)
                     val rawResult = parser.evaluate(parseInput)
-                    _resultState.value = formatResult(rawResult)
+                    setResultPreview(formatResult(rawResult))
                 } catch (e: Throwable) {
                     if (e is ArithmeticException) {
-                        _resultState.value = e.message ?: "Arithmetic Error"
+                        setErrorPreview(e)
                     } else {
                         // Keep resultState empty for incomplete typed states
-                        _resultState.value = ""
+                        setResultPreview("")
                     }
                 }
             }
@@ -365,7 +397,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         when (key) {
             "AC" -> {
                 updateInputField("", 0)
-                _resultState.value = ""
+                setResultPreview("")
                 return
             }
             "⌫" -> {
@@ -427,11 +459,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     }
 
                     updateInputField(formattedResult, formattedResult.length, evaluated = true)
-                    _resultState.value = ""
+                    setResultPreview("")
                 } catch (e: Throwable) {
                     _isResultState.value = false
                     _isCursorVisible.value = true
-                    _resultState.value = e.message ?: "Error"
+                    setErrorPreview(e)
                 }
                 return
             }
@@ -614,8 +646,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
      * Prevents Long.MAX_VALUE saturation, floating-point noise, and awkward trailing zeros.
      */
     fun formatResult(value: Double): String {
-        if (value.isNaN()) return "Error"
-        if (value.isInfinite()) return if (value > 0) "Infinity" else "-Infinity"
+        if (value.isNaN()) return getApplication<Application>().getString(R.string.error_undefined)
+        if (value.isInfinite()) return getApplication<Application>().getString(R.string.error_value_too_large)
         if (abs(value) < 1e-15) return "0"
 
         // Scientific notation for very large or very small non-zero numbers

@@ -1,9 +1,94 @@
 <resources>
     <string name="app_name">कैलकुलेटर</string>
+
+    <!-- Overflow Menu -->
     <string name="menu_privacy_terms">गोपनीयता नीति और शर्तें</string>
     <string name="menu_block_screenshots">स्क्रीनशॉट ब्लॉक करें</string>
     <string name="menu_send_feedback">प्रतिक्रिया भेजें</string>
     <string name="menu_clear_history">इतिहास साफ़ करें</string>
     <string name="menu_switch_radians">रेडियन पर स्विच करें</string>
     <string name="menu_switch_degrees">डिग्री पर स्विच करें</string>
+
+    <!-- History Screen & Bottom Sheet -->
+    <string name="history_title">इतिहास</string>
+    <string name="history_empty_state">आपका इतिहास साफ़ है।</string>
+    <string name="history_current_expression">वर्तमान व्यंजक</string>
+    <string name="history_clear_confirm">इतिहास साफ़ करें?</string>
+    <string name="action_clear">साफ़ करें</string>
+    <string name="action_cancel">रद्द करें</string>
+
+    <!-- Mode & Status Badges -->
+    <string name="mode_scientific">वैज्ञानिक</string>
+    <string name="mode_basic">सामान्य</string>
+    <string name="status_on">चालू</string>
+    <string name="status_off">बंद</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="desc_history">गणना इतिहास</string>
+    <string name="desc_toggle_theme">थीम बदलें</string>
+    <string name="desc_more_options">अधिक विकल्प</string>
+    <string name="desc_close">बंद करें</string>
+    <string name="desc_invalid_email">अमान्य ईमेल प्रारूप</string>
+    <string name="desc_expand_scientific">वैज्ञानिक कीपैड खोलें</string>
+    <string name="desc_collapse_scientific">वैज्ञानिक कीपैड बंद करें</string>
+    <string name="desc_clear_all">सब कुछ साफ़ करें</string>
+    <string name="desc_clear">साफ़ करें</string>
+    <string name="desc_backspace">बैकस्पेस</string>
+    <string name="desc_equals">बराबर</string>
+    <string name="desc_plus">जोड़</string>
+    <string name="desc_minus">घटाव</string>
+    <string name="desc_multiply">गुणा</string>
+    <string name="desc_divide">भाग</string>
+    <string name="desc_power">घात</string>
+    <string name="desc_square_root">वर्गमूल</string>
+    <string name="desc_pi">पाई</string>
+    <string name="desc_percentage">प्रतिशत</string>
+    <string name="desc_factorial">फ़ैक्टोरियल</string>
+
+    <!-- Feedback Modal Dialog -->
+    <string name="feedback_dialog_title">प्रतिक्रिया भेजें</string>
+    <string name="feedback_dialog_subtitle">Pixelabs कैलकुलेटर को बेहतर बनाने में हमारी मदद करें</string>
+    <string name="feedback_type_label">प्रतिक्रिया का प्रकार</string>
+    <string name="feedback_type_bug">बग रिपोर्ट</string>
+    <string name="feedback_type_calculation">गणना</string>
+    <string name="feedback_type_suggestion">सुझाव</string>
+    <string name="feedback_type_general">प्रतिक्रिया</string>
+    <string name="feedback_hint_summary">विषय / सारांश</string>
+    <string name="feedback_placeholder_summary">जैसे: प्रतिशत गणना सूत्र</string>
+    <string name="feedback_hint_description">विवरण और जानकारी</string>
+    <string name="feedback_placeholder_description">समस्या, सूत्र या सुझाव का विवरण लिखें...</string>
+    <string name="feedback_hint_email">आपका ईमेल (वैकल्पिक, फ़ॉलो-अप के लिए)</string>
+    <string name="feedback_placeholder_email">you@domain.com</string>
+    <string name="feedback_checkbox_diagnostics">डीबग करने में मदद के लिए सिस्टम डायग्नोस्टिक्स (Android संस्करण और डिवाइस मॉडल) शामिल करें</string>
+    <string name="feedback_checkbox_consent">मैं हमारी गोपनीयता नीति और शर्तों के अनुसार ऐप को बेहतर बनाने के लिए यह प्रतिक्रिया स्वेच्छा से साझा करने के लिए सहमत हूँ।</string>
+    <string name="feedback_btn_submit">प्रतिक्रिया भेजें</string>
+    <string name="feedback_btn_submitting">भेजा जा रहा है...</string>
+    <string name="feedback_btn_email">ईमेल</string>
+    <string name="feedback_btn_copy">कॉपी करें</string>
+    <string name="feedback_btn_done">पूर्ण</string>
+    <string name="feedback_success_title">प्रतिक्रिया दर्ज हो गई!</string>
+    <string name="feedback_default_title">उपयोगकर्ता प्रतिक्रिया</string>
+    <string name="feedback_no_details">(कोई विवरण नहीं लिखा गया)</string>
+    <string name="feedback_toast_enter_details">कृपया पहले कुछ विवरण लिखें</string>
+    <string name="feedback_error_invalid_email">कृपया मान्य ईमेल पता दर्ज करें (जैसे name@domain.com)</string>
+    <string name="feedback_toast_invalid_email">कृपया मान्य ईमेल पता दर्ज करें</string>
+    <string name="feedback_no_email_client">कोई ईमेल ऐप नहीं मिला। कृपया \"कॉपी करें\" का उपयोग करें।</string>
+    <string name="feedback_clipboard_label">कैलकुलेटर प्रतिक्रिया</string>
+    <string name="feedback_copied_toast">प्रतिक्रिया विवरण कॉपी हो गया!</string>
+    <string name="feedback_diagnostics_header">संलग्न किए जाने वाले डायग्नोस्टिक्स:</string>
+    <string name="feedback_diagnostics_body">• ऐप संस्करण: %1$s\n• OS: Android %2$s (API %3$d)\n• डिवाइस: %4$s\n• कोण मोड: %5$s</string>
+    <string name="feedback_submit_success">आपकी प्रतिक्रिया के लिए धन्यवाद! आपका संदेश सफलतापूर्वक भेज दिया गया है।</string>
+    <string name="feedback_submit_failed">भेजने में विफल। कृपया अपना इंटरनेट जांचें या ईमेल का उपयोग करें।</string>
+    <string name="feedback_error_server_status">सर्वर स्थिति (%1$d)। कृपया पुनः प्रयास करें या ईमेल उपयोग करें।</string>
+    <string name="feedback_error_no_internet">इंटरनेट कनेक्शन नहीं है। अपना नेटवर्क जांचें या नीचे ईमेल / कॉपी का उपयोग करें।</string>
+    <string name="feedback_error_timeout">कनेक्शन का समय समाप्त हो गया। अपना नेटवर्क जांचें या ईमेल उपयोग करें।</string>
+    <string name="feedback_error_connect_failed">कनेक्शन विफल। कृपया अपना इंटरनेट जांचें या ईमेल का उपयोग करें।</string>
+    <string name="feedback_error_network">नेटवर्क त्रुटि। कृपया अपना कनेक्शन जांचें या ईमेल द्वारा भेजें।</string>
+    <string name="feedback_error_unexpected">अप्रत्याशित त्रुटि हुई। कृपया ईमेल या कॉपी का उपयोग करें।</string>
+
+    <!-- Standardized Mathematical Error Tokens -->
+    <string name="error_divide_by_zero">शून्य से भाग संभव नहीं</string>
+    <string name="error_undefined">अपरिभाषित</string>
+    <string name="error_value_too_large">मान बहुत बड़ा है</string>
+    <string name="error_format">प्रारूप त्रुटि</string>
 </resources>

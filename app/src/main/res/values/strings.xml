@@ -1,9 +1,94 @@
 <resources>
     <string name="app_name">Calculator</string>
+
+    <!-- Overflow Menu -->
     <string name="menu_privacy_terms">Privacy Policy &amp; Terms</string>
     <string name="menu_block_screenshots">Block Screenshots</string>
     <string name="menu_send_feedback">Send Feedback</string>
     <string name="menu_clear_history">Clear History</string>
     <string name="menu_switch_radians">Switch to Radians</string>
     <string name="menu_switch_degrees">Switch to Degrees</string>
+
+    <!-- History Screen & Bottom Sheet -->
+    <string name="history_title">History</string>
+    <string name="history_empty_state">Your history is clean.</string>
+    <string name="history_current_expression">Current expression</string>
+    <string name="history_clear_confirm">Clear history?</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_cancel">Cancel</string>
+
+    <!-- Mode & Status Badges -->
+    <string name="mode_scientific">Scientific</string>
+    <string name="mode_basic">Basic</string>
+    <string name="status_on">ON</string>
+    <string name="status_off">OFF</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="desc_history">Calculation History</string>
+    <string name="desc_toggle_theme">Toggle Theme</string>
+    <string name="desc_more_options">More Options</string>
+    <string name="desc_close">Close</string>
+    <string name="desc_invalid_email">Invalid email format</string>
+    <string name="desc_expand_scientific">Expand scientific keypad</string>
+    <string name="desc_collapse_scientific">Collapse scientific keypad</string>
+    <string name="desc_clear_all">Clear all</string>
+    <string name="desc_clear">Clear</string>
+    <string name="desc_backspace">Backspace</string>
+    <string name="desc_equals">Equals</string>
+    <string name="desc_plus">Plus</string>
+    <string name="desc_minus">Minus</string>
+    <string name="desc_multiply">Multiply</string>
+    <string name="desc_divide">Divide</string>
+    <string name="desc_power">Power</string>
+    <string name="desc_square_root">Square root</string>
+    <string name="desc_pi">Pi</string>
+    <string name="desc_percentage">Percentage</string>
+    <string name="desc_factorial">Factorial</string>
+
+    <!-- Feedback Modal Dialog -->
+    <string name="feedback_dialog_title">Send Feedback</string>
+    <string name="feedback_dialog_subtitle">Help us improve Pixelabs Calculator</string>
+    <string name="feedback_type_label">Feedback Type</string>
+    <string name="feedback_type_bug">Bug Report</string>
+    <string name="feedback_type_calculation">Calculation</string>
+    <string name="feedback_type_suggestion">Suggestion</string>
+    <string name="feedback_type_general">Feedback</string>
+    <string name="feedback_hint_summary">Subject / Summary</string>
+    <string name="feedback_placeholder_summary">e.g. Percentage calculation formula</string>
+    <string name="feedback_hint_description">Details &amp; Description</string>
+    <string name="feedback_placeholder_description">Describe the issue, formula, or suggestion...</string>
+    <string name="feedback_hint_email">Your Email (optional, for follow-up)</string>
+    <string name="feedback_placeholder_email">you@domain.com</string>
+    <string name="feedback_checkbox_diagnostics">Include system diagnostics (Android version &amp; device model) to help debug</string>
+    <string name="feedback_checkbox_consent">I voluntarily agree to share this feedback to help improve the application in accordance with our Privacy Policy &amp; Terms.</string>
+    <string name="feedback_btn_submit">Submit Feedback</string>
+    <string name="feedback_btn_submitting">Submitting...</string>
+    <string name="feedback_btn_email">Email</string>
+    <string name="feedback_btn_copy">Copy</string>
+    <string name="feedback_btn_done">Done</string>
+    <string name="feedback_success_title">Feedback Recorded!</string>
+    <string name="feedback_default_title">User Feedback</string>
+    <string name="feedback_no_details">(No details entered)</string>
+    <string name="feedback_toast_enter_details">Please enter some details first</string>
+    <string name="feedback_error_invalid_email">Please enter a valid email address (e.g. name@domain.com)</string>
+    <string name="feedback_toast_invalid_email">Please enter a valid email address</string>
+    <string name="feedback_no_email_client">No email client found. Use \'Copy\' instead.</string>
+    <string name="feedback_clipboard_label">Calculator Feedback</string>
+    <string name="feedback_copied_toast">Feedback details copied!</string>
+    <string name="feedback_diagnostics_header">Diagnostics to be attached:</string>
+    <string name="feedback_diagnostics_body">• App Version: %1$s\n• OS: Android %2$s (API %3$d)\n• Device: %4$s\n• Angle Mode: %5$s</string>
+    <string name="feedback_submit_success">Thank you for your feedback! Your response has been submitted successfully.</string>
+    <string name="feedback_submit_failed">Failed to submit. Please check your internet connection or use Email.</string>
+    <string name="feedback_error_server_status">Server returned status (%1$d). Please try again or use Email.</string>
+    <string name="feedback_error_no_internet">No internet connection. Please check your network and try again, or send via Email / Copy below.</string>
+    <string name="feedback_error_timeout">Connection timed out. Please check your network and try again, or use Email.</string>
+    <string name="feedback_error_connect_failed">Connection failed. Please check your internet connection or use Email.</string>
+    <string name="feedback_error_network">Network error. Please check your connection or send via Email.</string>
+    <string name="feedback_error_unexpected">Unexpected error occurred. Please use Email or Copy.</string>
+
+    <!-- Standardized Mathematical Error Tokens -->
+    <string name="error_divide_by_zero">Can\'t divide by zero</string>
+    <string name="error_undefined">Undefined</string>
+    <string name="error_value_too_large">Value too large</string>
+    <string name="error_format">Format error</string>
 </resources>

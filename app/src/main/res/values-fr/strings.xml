@@ -1,9 +1,94 @@
 <resources>
     <string name="app_name">Calculatrice</string>
+
+    <!-- Overflow Menu -->
     <string name="menu_privacy_terms">Confidentialité et conditions</string>
     <string name="menu_block_screenshots">Bloquer les captures d\'écran</string>
     <string name="menu_send_feedback">Envoyer un commentaire</string>
     <string name="menu_clear_history">Effacer l\'historique</string>
     <string name="menu_switch_radians">Passer en radians</string>
     <string name="menu_switch_degrees">Passer en degrés</string>
+
+    <!-- History Screen & Bottom Sheet -->
+    <string name="history_title">Historique</string>
+    <string name="history_empty_state">Votre historique est vide.</string>
+    <string name="history_current_expression">Expression actuelle</string>
+    <string name="history_clear_confirm">Effacer l\'historique ?</string>
+    <string name="action_clear">Effacer</string>
+    <string name="action_cancel">Annuler</string>
+
+    <!-- Mode & Status Badges -->
+    <string name="mode_scientific">Scientifique</string>
+    <string name="mode_basic">Standard</string>
+    <string name="status_on">ACTIVÉ</string>
+    <string name="status_off">DÉSACTIVÉ</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="desc_history">Historique des calculs</string>
+    <string name="desc_toggle_theme">Changer de thème</string>
+    <string name="desc_more_options">Plus d\'options</string>
+    <string name="desc_close">Fermer</string>
+    <string name="desc_invalid_email">Format d\'e-mail invalide</string>
+    <string name="desc_expand_scientific">Développer le clavier scientifique</string>
+    <string name="desc_collapse_scientific">Réduire le clavier scientifique</string>
+    <string name="desc_clear_all">Tout effacer</string>
+    <string name="desc_clear">Effacer</string>
+    <string name="desc_backspace">Retour arrière</string>
+    <string name="desc_equals">Égal</string>
+    <string name="desc_plus">Plus</string>
+    <string name="desc_minus">Moins</string>
+    <string name="desc_multiply">Multiplier</string>
+    <string name="desc_divide">Diviser</string>
+    <string name="desc_power">Puissance</string>
+    <string name="desc_square_root">Racine carrée</string>
+    <string name="desc_pi">Pi</string>
+    <string name="desc_percentage">Pourcentage</string>
+    <string name="desc_factorial">Factorielle</string>
+
+    <!-- Feedback Modal Dialog -->
+    <string name="feedback_dialog_title">Envoyer un commentaire</string>
+    <string name="feedback_dialog_subtitle">Aidez-nous à améliorer la calculatrice Pixelabs</string>
+    <string name="feedback_type_label">Type de commentaire</string>
+    <string name="feedback_type_bug">Rapport de bug</string>
+    <string name="feedback_type_calculation">Calcul</string>
+    <string name="feedback_type_suggestion">Suggestion</string>
+    <string name="feedback_type_general">Commentaire</string>
+    <string name="feedback_hint_summary">Objet / Résumé</string>
+    <string name="feedback_placeholder_summary">ex. Formule de calcul de pourcentage</string>
+    <string name="feedback_hint_description">Détails et description</string>
+    <string name="feedback_placeholder_description">Décrivez le problème, la formule ou la suggestion...</string>
+    <string name="feedback_hint_email">Votre e-mail (facultatif)</string>
+    <string name="feedback_placeholder_email">vous@domaine.com</string>
+    <string name="feedback_checkbox_diagnostics">Inclure les diagnostics système (version Android et modèle d\'appareil) pour aider au débogage</string>
+    <string name="feedback_checkbox_consent">J\'accepte volontairement de partager ces commentaires pour aider à améliorer l\'application conformément à notre politique de confidentialité et conditions.</string>
+    <string name="feedback_btn_submit">Envoyer les commentaires</string>
+    <string name="feedback_btn_submitting">Envoi en cours...</string>
+    <string name="feedback_btn_email">E-mail</string>
+    <string name="feedback_btn_copy">Copier</string>
+    <string name="feedback_btn_done">Terminé</string>
+    <string name="feedback_success_title">Commentaire enregistré !</string>
+    <string name="feedback_default_title">Commentaire utilisateur</string>
+    <string name="feedback_no_details">(Aucun détail saisi)</string>
+    <string name="feedback_toast_enter_details">Veuillez d\'abord saisir des détails</string>
+    <string name="feedback_error_invalid_email">Veuillez saisir une adresse e-mail valide (ex. nom@domaine.com)</string>
+    <string name="feedback_toast_invalid_email">Veuillez saisir une adresse e-mail valide</string>
+    <string name="feedback_no_email_client">Aucune application de messagerie trouvée. Utilisez « Copier » à la place.</string>
+    <string name="feedback_clipboard_label">Commentaires Calculatrice</string>
+    <string name="feedback_copied_toast">Commentaires copiés !</string>
+    <string name="feedback_diagnostics_header">Diagnostics joints :</string>
+    <string name="feedback_diagnostics_body">• Version app : %1$s\n• OS : Android %2$s (API %3$d)\n• Appareil : %4$s\n• Mode d\'angle : %5$s</string>
+    <string name="feedback_submit_success">Merci pour vos commentaires ! Votre réponse a bien été envoyée.</string>
+    <string name="feedback_submit_failed">Échec de l\'envoi. Vérifiez votre connexion Internet ou utilisez l\'e-mail.</string>
+    <string name="feedback_error_server_status">Le serveur a renvoyé le statut (%1$d). Veuillez réessayer ou utiliser l\'e-mail.</string>
+    <string name="feedback_error_no_internet">Aucune connexion Internet. Vérifiez votre réseau et réessayez, ou envoyez par e-mail / copier ci-dessous.</string>
+    <string name="feedback_error_timeout">Délai d\'attente dépassé. Vérifiez votre réseau et réessayez, ou utilisez l\'e-mail.</string>
+    <string name="feedback_error_connect_failed">Échec de connexion. Vérifiez votre connexion Internet ou utilisez l\'e-mail.</string>
+    <string name="feedback_error_network">Erreur réseau. Vérifiez votre connexion ou envoyez par e-mail.</string>
+    <string name="feedback_error_unexpected">Une erreur inattendue est survenue. Utilisez l\'e-mail ou Copier.</string>
+
+    <!-- Standardized Mathematical Error Tokens -->
+    <string name="error_divide_by_zero">Division par zéro impossible</string>
+    <string name="error_undefined">Indéfini</string>
+    <string name="error_value_too_large">Valeur trop grande</string>
+    <string name="error_format">Format non valide</string>
 </resources>

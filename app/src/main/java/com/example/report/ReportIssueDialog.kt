@@ -59,15 +59,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.calculator.CalculatorViewModel
 
 @Composable
@@ -81,8 +84,14 @@ fun ReportIssueDialog(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val submitState by viewModel.reportSubmitState.collectAsState()
 
-    val categories = listOf("🐛 Bug Report", "🧮 Calculation", "💡 Suggestion", "💬 Feedback")
-    var selectedCategory by remember { mutableStateOf(categories[0]) }
+    val categories = listOf(
+        "🐛 ${stringResource(R.string.feedback_type_bug)}",
+        "🧮 ${stringResource(R.string.feedback_type_calculation)}",
+        "💡 ${stringResource(R.string.feedback_type_suggestion)}",
+        "💬 ${stringResource(R.string.feedback_type_general)}"
+    )
+    var selectedCategoryIndex by remember { mutableStateOf(0) }
+    val selectedCategory = categories[selectedCategoryIndex]
 
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -106,15 +115,15 @@ fun ReportIssueDialog(
     fun handleSubmit() {
         val trimmedEmail = email.trim()
         if (description.isBlank()) {
-            Toast.makeText(context, "Please enter some details first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.feedback_toast_enter_details), Toast.LENGTH_SHORT).show()
         } else if (trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail)) {
-            emailError = "Please enter a valid email address (e.g. name@domain.com)"
-            Toast.makeText(context, "Please enter a valid email address", Toast.LENGTH_SHORT).show()
+            emailError = context.getString(R.string.feedback_error_invalid_email)
+            Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
         } else {
             emailError = null
             viewModel.submitReportToSheet(
                 category = selectedCategory,
-                title = title.ifBlank { "User Feedback" },
+                title = title.ifBlank { context.getString(R.string.feedback_default_title) },
                 description = description,
                 email = trimmedEmail,
                 includeDiagnostics = includeDiagnostics
@@ -125,13 +134,13 @@ fun ReportIssueDialog(
     fun handleEmail() {
         val trimmedEmail = email.trim()
         if (trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail)) {
-            emailError = "Please enter a valid email address (e.g. name@domain.com)"
-            Toast.makeText(context, "Please enter a valid email address", Toast.LENGTH_SHORT).show()
+            emailError = context.getString(R.string.feedback_error_invalid_email)
+            Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
         } else {
             emailError = null
             val intent = viewModel.createEmailIntent(
                 category = selectedCategory,
-                title = title.ifBlank { "User Feedback" },
+                title = title.ifBlank { context.getString(R.string.feedback_default_title) },
                 description = description,
                 email = trimmedEmail,
                 includeDiagnostics = includeDiagnostics
@@ -139,7 +148,7 @@ fun ReportIssueDialog(
             try {
                 context.startActivity(intent)
             } catch (_: Exception) {
-                Toast.makeText(context, "No email client found. Use 'Copy' instead.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.feedback_no_email_client), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -147,20 +156,20 @@ fun ReportIssueDialog(
     fun handleCopy() {
         val trimmedEmail = email.trim()
         if (trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail)) {
-            emailError = "Please enter a valid email address (e.g. name@domain.com)"
-            Toast.makeText(context, "Please enter a valid email address", Toast.LENGTH_SHORT).show()
+            emailError = context.getString(R.string.feedback_error_invalid_email)
+            Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
         } else {
             emailError = null
             val text = viewModel.getFormattedReportText(
                 category = selectedCategory,
-                title = title.ifBlank { "User Feedback" },
-                description = description.ifBlank { "(No details entered)" },
+                title = title.ifBlank { context.getString(R.string.feedback_default_title) },
+                description = description.ifBlank { context.getString(R.string.feedback_no_details) },
                 email = trimmedEmail,
                 includeDiagnostics = includeDiagnostics
             )
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Calculator Feedback", text))
-            Toast.makeText(context, "Feedback details copied!", Toast.LENGTH_SHORT).show()
+            clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.feedback_clipboard_label), text))
+            Toast.makeText(context, context.getString(R.string.feedback_copied_toast), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -209,14 +218,14 @@ fun ReportIssueDialog(
                         }
                         Column {
                             Text(
-                                text = "Send Feedback",
+                                text = stringResource(R.string.feedback_dialog_title),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = textColor
                                 )
                             )
                             Text(
-                                text = "Help us improve Pixelabs Calculator",
+                                text = stringResource(R.string.feedback_dialog_subtitle),
                                 style = MaterialTheme.typography.labelSmall.copy(color = subtextColor)
                             )
                         }
@@ -230,7 +239,7 @@ fun ReportIssueDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.desc_close),
                             tint = subtextColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -258,7 +267,7 @@ fun ReportIssueDialog(
                             Text(text = "✅", fontSize = 26.sp)
                         }
                         Text(
-                            text = "Feedback Recorded!",
+                            text = stringResource(R.string.feedback_success_title),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -287,7 +296,7 @@ fun ReportIssueDialog(
                                 contentColor = onAccentColor
                             )
                         ) {
-                            Text("Done", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.feedback_btn_done), fontWeight = FontWeight.Bold)
                         }
                     }
                 } else if (isLandscape) {
@@ -314,7 +323,7 @@ fun ReportIssueDialog(
                             }
 
                             Text(
-                                text = "Feedback Type",
+                                text = stringResource(R.string.feedback_type_label),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     color = textColor
@@ -322,8 +331,8 @@ fun ReportIssueDialog(
                             )
                             CategoryChipGrid(
                                 categories = categories,
-                                selectedCategory = selectedCategory,
-                                onSelect = { selectedCategory = it },
+                                selectedIndex = selectedCategoryIndex,
+                                onSelect = { selectedCategoryIndex = it },
                                 accentColor = accentColor,
                                 chipSelectedBg = chipSelectedBg,
                                 chipUnselectedBg = chipUnselectedBg,
@@ -336,8 +345,8 @@ fun ReportIssueDialog(
                             OutlinedTextField(
                                 value = title,
                                 onValueChange = { title = it },
-                                label = { Text("Subject / Summary") },
-                                placeholder = { Text("e.g. Calculation issue") },
+                                label = { Text(stringResource(R.string.feedback_hint_summary)) },
+                                placeholder = { Text(stringResource(R.string.feedback_placeholder_summary)) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 modifier = Modifier
@@ -356,14 +365,14 @@ fun ReportIssueDialog(
                                     email = input
                                     if (emailError != null) {
                                         emailError = if (input.isNotBlank() && !EmailValidator.isValid(input)) {
-                                            "Please enter a valid email address (e.g. name@domain.com)"
+                                            context.getString(R.string.feedback_error_invalid_email)
                                         } else {
                                             null
                                         }
                                     }
                                 },
-                                label = { Text("Your Email (optional)") },
-                                placeholder = { Text("you@domain.com") },
+                                label = { Text(stringResource(R.string.feedback_hint_email)) },
+                                placeholder = { Text(stringResource(R.string.feedback_placeholder_email)) },
                                 singleLine = true,
                                 isError = emailError != null,
                                 keyboardOptions = KeyboardOptions(
@@ -384,7 +393,7 @@ fun ReportIssueDialog(
                                     if (emailError != null) {
                                         Icon(
                                             imageVector = Icons.Default.Warning,
-                                            contentDescription = "Invalid email format",
+                                            contentDescription = stringResource(R.string.desc_invalid_email),
                                             tint = MaterialTheme.colorScheme.error
                                         )
                                     }
@@ -413,8 +422,8 @@ fun ReportIssueDialog(
                             OutlinedTextField(
                                 value = description,
                                 onValueChange = { description = it },
-                                label = { Text("Details & Description") },
-                                placeholder = { Text("Describe the issue, formula, or suggestion...") },
+                                label = { Text(stringResource(R.string.feedback_hint_description)) },
+                                placeholder = { Text(stringResource(R.string.feedback_placeholder_description)) },
                                 minLines = 3,
                                 maxLines = 5,
                                 modifier = Modifier
@@ -442,7 +451,7 @@ fun ReportIssueDialog(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Include system diagnostics (OS & model)",
+                                    text = stringResource(R.string.feedback_checkbox_diagnostics),
                                     style = MaterialTheme.typography.bodySmall.copy(color = textColor, fontSize = 11.sp)
                                 )
                             }
@@ -471,7 +480,7 @@ fun ReportIssueDialog(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "I agree to share feedback per Privacy Policy.",
+                                    text = stringResource(R.string.feedback_checkbox_consent),
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = textColor,
                                         fontSize = 11.sp,
@@ -509,7 +518,7 @@ fun ReportIssueDialog(
                         }
 
                         Text(
-                            text = "Feedback Type",
+                            text = stringResource(R.string.feedback_type_label),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 color = textColor
@@ -517,8 +526,8 @@ fun ReportIssueDialog(
                         )
                         CategoryChipGrid(
                             categories = categories,
-                            selectedCategory = selectedCategory,
-                            onSelect = { selectedCategory = it },
+                            selectedIndex = selectedCategoryIndex,
+                            onSelect = { selectedCategoryIndex = it },
                             accentColor = accentColor,
                             chipSelectedBg = chipSelectedBg,
                             chipUnselectedBg = chipUnselectedBg,
@@ -531,8 +540,8 @@ fun ReportIssueDialog(
                         OutlinedTextField(
                             value = title,
                             onValueChange = { title = it },
-                            label = { Text("Subject / Summary") },
-                            placeholder = { Text("e.g. Percentage calculation formula") },
+                            label = { Text(stringResource(R.string.feedback_hint_summary)) },
+                            placeholder = { Text(stringResource(R.string.feedback_placeholder_summary)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             modifier = Modifier
@@ -548,8 +557,8 @@ fun ReportIssueDialog(
                         OutlinedTextField(
                             value = description,
                             onValueChange = { description = it },
-                            label = { Text("Details & Description") },
-                            placeholder = { Text("Describe the issue, formula, or suggestion...") },
+                            label = { Text(stringResource(R.string.feedback_hint_description)) },
+                            placeholder = { Text(stringResource(R.string.feedback_placeholder_description)) },
                             minLines = 3,
                             maxLines = 5,
                             modifier = Modifier
@@ -568,14 +577,14 @@ fun ReportIssueDialog(
                                 email = input
                                 if (emailError != null) {
                                     emailError = if (input.isNotBlank() && !EmailValidator.isValid(input)) {
-                                        "Please enter a valid email address (e.g. name@domain.com)"
+                                        context.getString(R.string.feedback_error_invalid_email)
                                     } else {
                                         null
                                     }
                                 }
                             },
-                            label = { Text("Your Email (optional, for follow-up)") },
-                            placeholder = { Text("you@domain.com") },
+                            label = { Text(stringResource(R.string.feedback_hint_email)) },
+                            placeholder = { Text(stringResource(R.string.feedback_placeholder_email)) },
                             singleLine = true,
                             isError = emailError != null,
                             keyboardOptions = KeyboardOptions(
@@ -596,7 +605,7 @@ fun ReportIssueDialog(
                                 if (emailError != null) {
                                     Icon(
                                         imageVector = Icons.Default.Warning,
-                                        contentDescription = "Invalid email format",
+                                        contentDescription = stringResource(R.string.desc_invalid_email),
                                         tint = MaterialTheme.colorScheme.error
                                     )
                                 }
@@ -629,7 +638,7 @@ fun ReportIssueDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Include system diagnostics (Android version & device model) to help debug",
+                                text = stringResource(R.string.feedback_checkbox_diagnostics),
                                 style = MaterialTheme.typography.bodySmall.copy(color = textColor, fontSize = 11.5.sp)
                             )
                         }
@@ -658,7 +667,7 @@ fun ReportIssueDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "I voluntarily agree to share this feedback to help improve the application in accordance with our Privacy Policy & Terms.",
+                                text = stringResource(R.string.feedback_checkbox_consent),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = textColor,
                                     fontSize = 11.5.sp,
@@ -716,8 +725,8 @@ private fun ErrorCard(
 @Composable
 private fun CategoryChipGrid(
     categories: List<String>,
-    selectedCategory: String,
-    onSelect: (String) -> Unit,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
     accentColor: Color,
     chipSelectedBg: Color,
     chipUnselectedBg: Color,
@@ -737,7 +746,7 @@ private fun CategoryChipGrid(
         ) {
             for (i in 0..1) {
                 val cat = categories[i]
-                val isSelected = selectedCategory == cat
+                val isSelected = selectedIndex == i
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -748,7 +757,7 @@ private fun CategoryChipGrid(
                             color = if (isSelected) accentColor else inputBorder.copy(alpha = 0.4f),
                             shape = RoundedCornerShape(8.dp)
                         )
-                        .clickable { onSelect(cat) }
+                        .clickable { onSelect(i) }
                         .padding(vertical = if (compact) 7.dp else 9.dp, horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -759,7 +768,8 @@ private fun CategoryChipGrid(
                             color = if (isSelected) selectedChipTextColor else textColor,
                             fontSize = if (compact) 11.sp else 12.sp
                         ),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -770,7 +780,7 @@ private fun CategoryChipGrid(
         ) {
             for (i in 2..3) {
                 val cat = categories[i]
-                val isSelected = selectedCategory == cat
+                val isSelected = selectedIndex == i
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -781,7 +791,7 @@ private fun CategoryChipGrid(
                             color = if (isSelected) accentColor else inputBorder.copy(alpha = 0.4f),
                             shape = RoundedCornerShape(8.dp)
                         )
-                        .clickable { onSelect(cat) }
+                        .clickable { onSelect(i) }
                         .padding(vertical = if (compact) 7.dp else 9.dp, horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -792,7 +802,8 @@ private fun CategoryChipGrid(
                             color = if (isSelected) selectedChipTextColor else textColor,
                             fontSize = if (compact) 11.sp else 12.sp
                         ),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -817,7 +828,7 @@ private fun DiagnosticsCard(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = "Diagnostics to be attached:",
+                text = stringResource(R.string.feedback_diagnostics_header),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     color = accentColor,
@@ -825,7 +836,14 @@ private fun DiagnosticsCard(
                 )
             )
             Text(
-                text = "• App Version: 19.0\n• OS: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n• Device: ${Build.MANUFACTURER} ${Build.MODEL}\n• Angle Mode: ${if (isRadMode) "RAD" else "DEG"}",
+                text = stringResource(
+                    R.string.feedback_diagnostics_body,
+                    "19.0",
+                    Build.VERSION.RELEASE,
+                    Build.VERSION.SDK_INT,
+                    "${Build.MANUFACTURER} ${Build.MODEL}",
+                    if (isRadMode) "RAD" else "DEG"
+                ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = FontFamily.Monospace,
                     color = subtextColor,
@@ -874,9 +892,9 @@ private fun ActionButtons(
                     color = colorScheme.onPrimary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Submitting...", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(stringResource(R.string.feedback_btn_submitting), fontWeight = FontWeight.Bold, fontSize = 13.sp)
             } else {
-                Text("Submit Feedback", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                Text(stringResource(R.string.feedback_btn_submit), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
             }
         }
 
@@ -891,7 +909,7 @@ private fun ActionButtons(
                     .height(38.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("✉️ Email", maxLines = 1, fontSize = 12.sp)
+                Text("✉️ ${stringResource(R.string.feedback_btn_email)}", maxLines = 1, fontSize = 12.sp)
             }
 
             OutlinedButton(
@@ -901,7 +919,7 @@ private fun ActionButtons(
                     .height(38.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("📋 Copy", maxLines = 1, fontSize = 12.sp)
+                Text("📋 ${stringResource(R.string.feedback_btn_copy)}", maxLines = 1, fontSize = 12.sp)
             }
         }
     }

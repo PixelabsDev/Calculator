@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -50,7 +51,7 @@ class ReportManager(private val context: Context) {
             val jsonPayload = JSONObject().apply {
                 put("timestamp", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(report.timestamp)))
                 put("category", report.category)
-                put("title", report.title.ifBlank { "User Feedback" })
+                put("title", report.title.ifBlank { context.getString(R.string.feedback_default_title) })
                 put("description", report.description)
                 put("email", report.email)
                 put("deviceModel", if (report.includeDiagnostics) report.deviceModel else "N/A (Omitted by user)")
@@ -99,18 +100,18 @@ class ReportManager(private val context: Context) {
             if (responseCode in 200..299 && responseBody.contains("\"status\":\"success\"")) {
                 Result.success(Unit)
             } else {
-                Result.failure(Exception("Server returned status ($responseCode). Please try again or use Email."))
+                Result.failure(Exception(context.getString(R.string.feedback_error_server_status, responseCode)))
             }
         } catch (e: UnknownHostException) {
-            Result.failure(Exception("No internet connection. Please check your network and try again, or send via Email / Copy below."))
+            Result.failure(Exception(context.getString(R.string.feedback_error_no_internet)))
         } catch (e: SocketTimeoutException) {
-            Result.failure(Exception("Connection timed out. Please check your network and try again, or use Email."))
+            Result.failure(Exception(context.getString(R.string.feedback_error_timeout)))
         } catch (e: ConnectException) {
-            Result.failure(Exception("Connection failed. Please check your internet connection or use Email."))
+            Result.failure(Exception(context.getString(R.string.feedback_error_connect_failed)))
         } catch (e: IOException) {
-            Result.failure(Exception("Network error. Please check your connection or send via Email."))
+            Result.failure(Exception(context.getString(R.string.feedback_error_network)))
         } catch (e: Exception) {
-            Result.failure(Exception(e.localizedMessage ?: "Unexpected error occurred. Please use Email or Copy."))
+            Result.failure(Exception(e.localizedMessage ?: context.getString(R.string.feedback_error_unexpected)))
         } finally {
             try {
                 connection?.disconnect()
@@ -119,18 +120,20 @@ class ReportManager(private val context: Context) {
     }
 
     fun createEmailIntent(report: UserReport): Intent {
-        val subject = "[Calculator Feedback] ${report.category} - ${report.title.ifBlank { "Feedback" }}"
+        val fallbackTitle = context.getString(R.string.feedback_default_title)
+        val noDetails = context.getString(R.string.feedback_no_details)
+        val subject = "[Calculator Feedback] ${report.category} - ${report.title.ifBlank { fallbackTitle }}"
         val timeFormatted = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(report.timestamp))
         val body = buildString {
             appendLine("=== USER FEEDBACK ===")
             appendLine("Type: ${report.category}")
-            appendLine("Subject: ${report.title.ifBlank { "Feedback" }}")
+            appendLine("Subject: ${report.title.ifBlank { fallbackTitle }}")
             if (report.email.isNotBlank()) {
                 appendLine("Contact: ${report.email}")
             }
             appendLine()
             appendLine("=== DETAILS ===")
-            appendLine(report.description.ifBlank { "(No details entered)" })
+            appendLine(report.description.ifBlank { noDetails })
             appendLine()
             if (report.includeDiagnostics) {
                 appendLine("=== SYSTEM DIAGNOSTICS (With User Consent) ===")
@@ -154,14 +157,16 @@ class ReportManager(private val context: Context) {
     }
 
     fun getFormattedReportText(report: UserReport): String {
+        val fallbackTitle = context.getString(R.string.feedback_default_title)
+        val noDetails = context.getString(R.string.feedback_no_details)
         val timeFormatted = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(report.timestamp))
         return buildString {
             appendLine("Type: ${report.category}")
-            appendLine("Subject: ${report.title.ifBlank { "Feedback" }}")
+            appendLine("Subject: ${report.title.ifBlank { fallbackTitle }}")
             if (report.email.isNotBlank()) {
                 appendLine("Contact: ${report.email}")
             }
-            appendLine("Details: ${report.description.ifBlank { "(No details entered)" }}")
+            appendLine("Details: ${report.description.ifBlank { noDetails }}")
             if (report.includeDiagnostics) {
                 appendLine("Device: ${report.deviceModel} | ${report.androidVersion}")
                 appendLine("App Version: ${report.appVersion} | Mode: ${if (report.isRadMode) "RAD" else "DEG"}")
