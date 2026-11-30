@@ -126,8 +126,12 @@ tasks.withType<AbstractArchiveTask>().configureEach {
   isReproducibleFileOrder = true
 }
 
-tasks.register("testReleaseUnitTest") {
-  description = "Runs unit tests for release build verification"
+// NOTE: this used to be registered as "testReleaseUnitTest", which shadowed AGP's own
+// per-variant unit test task and made `./gradlew testReleaseUnitTest` silently run the
+// debug unit tests instead. Renamed so the name no longer lies about what it runs.
+tasks.register("unitTestGate") {
+  description = "Runs every unit test task in the project (all variants)"
+  group = "verification"
   dependsOn("test")
 }
 

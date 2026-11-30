@@ -90,7 +90,7 @@ jobs:
       # 2. AUTOMATED TESTING & QUALITY GATES (FAIL-FAST ARCHITECTURE)
       # =========================================================================
       - name: Quality Gate 1 - Unit, Persistence, Fuzz & Robolectric UI Tests
-        run: ./gradlew testReleaseUnitTest --stacktrace
+        run: ./gradlew unitTestGate --stacktrace
 
       - name: Quality Gate 2 - Static Code Analysis & Lint
         run: ./gradlew lintRelease --stacktrace
