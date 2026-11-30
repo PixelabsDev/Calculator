@@ -1,5 +1,20 @@
 export const RATE_LIMIT_MAX_REQUESTS = 3;
 export const RATE_LIMIT_WINDOW_SECONDS = 600;
+const MAX_LOCAL_CACHE_ENTRIES = 1000;
+
+// In-isolate layer absorbs Cloudflare KV read-cache lag across rapid bursts from the same edge POP.
+const localRateCache = new Map();
+
+export function clearLocalRateLimitCache() {
+  localRateCache.clear();
+}
+
+function readActiveWindow(entry, nowMs) {
+  if (!entry || typeof entry.count !== "number" || typeof entry.resetAt !== "number" || nowMs >= entry.resetAt) {
+    return null;
+  }
+  return entry;
+}
 
 export function getClientIp(request) {
   const cfIp = request.headers.get("CF-Connecting-IP");
@@ -26,9 +41,14 @@ export async function checkRateLimit(kv, clientIp, nowMs = Date.now()) {
     throw new Error("Missing RATE_LIMIT_KV namespace binding");
   }
   const key = await buildRateLimitKey(clientIp);
-  const existing = await kv.get(key, "json");
+  const kvActive = readActiveWindow(await kv.get(key, "json"), nowMs);
+  const localRaw = localRateCache.get(key);
+  const localActive = readActiveWindow(localRaw, nowMs);
+  if (localRaw && !localActive) {
+    localRateCache.delete(key);
+  }
 
-  if (!existing || typeof existing.count !== "number" || typeof existing.resetAt !== "number" || nowMs >= existing.resetAt) {
+  if (!kvActive && !localActive) {
     return {
       allowed: true,
       key,
@@ -37,12 +57,17 @@ export async function checkRateLimit(kv, clientIp, nowMs = Date.now()) {
     };
   }
 
-  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+  const currentCount = Math.max(kvActive?.count ?? 0, localActive?.count ?? 0);
+  const resetAt = kvActive && localActive
+    ? Math.min(kvActive.resetAt, localActive.resetAt)
+    : (kvActive?.resetAt ?? localActive.resetAt);
+
+  if (currentCount >= RATE_LIMIT_MAX_REQUESTS) {
     return {
       allowed: false,
       key,
-      currentCount: existing.count,
-      resetAt: existing.resetAt,
+      currentCount,
+      resetAt,
       retryAfterSeconds: RATE_LIMIT_WINDOW_SECONDS,
     };
   }
@@ -50,13 +75,18 @@ export async function checkRateLimit(kv, clientIp, nowMs = Date.now()) {
   return {
     allowed: true,
     key,
-    currentCount: existing.count,
-    resetAt: existing.resetAt,
+    currentCount,
+    resetAt,
   };
 }
 
 export async function recordRateLimitHit(kv, state, nowMs = Date.now()) {
   const nextCount = state.currentCount + 1;
+  if (localRateCache.size >= MAX_LOCAL_CACHE_ENTRIES) {
+    localRateCache.clear();
+  }
+  localRateCache.set(state.key, { count: nextCount, resetAt: state.resetAt });
+
   const remainingSec = Math.ceil((state.resetAt - nowMs) / 1000);
   // Cloudflare KV requires expirationTtl >= 60 seconds
   const expirationTtl = Math.max(60, Math.min(RATE_LIMIT_WINDOW_SECONDS, remainingSec > 0 ? remainingSec : RATE_LIMIT_WINDOW_SECONDS));

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { clearTokenCache, createSignedJwt } from "../src/auth.js";
 import { createWorkerHandler } from "../src/index.js";
+import { clearLocalRateLimitCache } from "../src/rateLimit.js";
 import {
   buildSheetRow,
   clearHeaderCache,
@@ -88,6 +89,7 @@ test("Web Crypto RS256 JWT signs claims verifiable with RSA public key", async (
 test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate limiting", async () => {
   clearTokenCache();
   clearHeaderCache();
+  clearLocalRateLimitCache();
   const { serviceAccountJson } = await generateEphemeralServiceAccount();
   const kv = createMemoryKv();
   const appendedPayloads = [];
@@ -250,6 +252,36 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
     env
   );
   assert.equal(resetRes.status, 200);
+
+  // 9. Isolate rate cache enforces 429 on 4th rapid request even if KV get lags behind
+  clearLocalRateLimitCache();
+  const laggingKv = {
+    async get() {
+      return { count: 1, resetAt: nowMs + 600_000 };
+    },
+    async put() {},
+  };
+  const lagEnv = { ...env, RATE_LIMIT_KV: laggingKv };
+  for (let i = 1; i <= 2; i++) {
+    const r = await handler.fetch(
+      new Request("https://worker.dev", {
+        method: "POST",
+        headers: { "CF-Connecting-IP": "198.51.100.55", "Content-Type": "application/json" },
+        body: JSON.stringify({ description: `Lag cache burst #${i}` }),
+      }),
+      lagEnv
+    );
+    assert.equal(r.status, 200);
+  }
+  const lagBlocked = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.55", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Lag cache burst #3 should 429" }),
+    }),
+    lagEnv
+  );
+  assert.equal(lagBlocked.status, 429);
 });
 
 test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse order", async () => {
