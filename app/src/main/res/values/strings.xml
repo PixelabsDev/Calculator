@@ -76,7 +76,12 @@
     <string name="feedback_clipboard_label">Calculator Feedback</string>
     <string name="feedback_copied_toast">Feedback details copied!</string>
     <string name="feedback_diagnostics_header">Diagnostics to be attached:</string>
-    <string name="feedback_diagnostics_body">• App Version: %1$s\n• OS: Android %2$s (API %3$d)\n• Device: %4$s\n• Angle Mode: %5$s</string>
+    <string name="feedback_diagnostics_body">• App Version: %1$s\n• OS: Android %2$s (API %3$d)\n• Device: %4$s\n• Locale: %5$s\n• Angle Mode: %6$s</string>
+    <string name="feedback_desc_counter" translatable="false">%1$d/%2$d</string>
+    <string name="feedback_error_desc_too_short">Please enter at least %1$d characters (%2$d/%1$d)</string>
+    <string name="feedback_error_desc_too_long">Description cannot exceed %1$d characters</string>
+    <string name="feedback_error_rate_limited">Too many feedback requests. Please wait %1$d minutes before trying again, or use Email.</string>
+    <string name="feedback_error_invalid_submission">Please check your feedback details (5–1000 characters) and email format, then try again.</string>
     <string name="feedback_submit_success">Thank you for your feedback! Your response has been submitted successfully.</string>
     <string name="feedback_submit_failed">Failed to submit. Please check your internet connection or use Email.</string>
     <string name="feedback_error_server_status">Server returned status (%1$d). Please try again or use Email.</string>

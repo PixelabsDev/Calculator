@@ -35,3 +35,4 @@ This script handles feedback submissions from the **Pixelabs Calculator** Androi
 | **G** | Android OS Version | OS version & API level (only if opted in). |
 | **H** | App Version | Current app build version. |
 | **I** | Angle Mode | Active calculation mode (DEG or RAD). |
+| **J** | Locale | System BCP-47 locale tag (only if opted in). |

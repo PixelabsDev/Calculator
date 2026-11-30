@@ -76,7 +76,11 @@
     <string name="feedback_clipboard_label">कैलकुलेटर प्रतिक्रिया</string>
     <string name="feedback_copied_toast">प्रतिक्रिया विवरण कॉपी हो गया!</string>
     <string name="feedback_diagnostics_header">संलग्न किए जाने वाले डायग्नोस्टिक्स:</string>
-    <string name="feedback_diagnostics_body">• ऐप संस्करण: %1$s\n• OS: Android %2$s (API %3$d)\n• डिवाइस: %4$s\n• कोण मोड: %5$s</string>
+    <string name="feedback_diagnostics_body">• ऐप संस्करण: %1$s\n• OS: Android %2$s (API %3$d)\n• डिवाइस: %4$s\n• लोकेल: %5$s\n• कोण मोड: %6$s</string>
+    <string name="feedback_error_desc_too_short">कृपया कम से कम %1$d अक्षर लिखें (%2$d/%1$d)</string>
+    <string name="feedback_error_desc_too_long">विवरण %1$d अक्षरों से अधिक नहीं हो सकता</string>
+    <string name="feedback_error_rate_limited">बहुत अधिक अनुरोध भेजे गए हैं। कृपया %1$d मिनट प्रतीक्षा करें या ईमेल का उपयोग करें।</string>
+    <string name="feedback_error_invalid_submission">कृपया अपना विवरण (5–1000 अक्षर) और ईमेल प्रारूप जांचें, फिर पुनः प्रयास करें।</string>
     <string name="feedback_submit_success">आपकी प्रतिक्रिया के लिए धन्यवाद! आपका संदेश सफलतापूर्वक भेज दिया गया है।</string>
     <string name="feedback_submit_failed">भेजने में विफल। कृपया अपना इंटरनेट जांचें या ईमेल का उपयोग करें।</string>
     <string name="feedback_error_server_status">सर्वर स्थिति (%1$d)। कृपया पुनः प्रयास करें या ईमेल उपयोग करें।</string>

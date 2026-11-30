@@ -76,7 +76,11 @@
     <string name="feedback_clipboard_label">Rechner-Feedback</string>
     <string name="feedback_copied_toast">Feedback-Details kopiert!</string>
     <string name="feedback_diagnostics_header">Angehängte Diagnosedaten:</string>
-    <string name="feedback_diagnostics_body">• App-Version: %1$s\n• OS: Android %2$s (API %3$d)\n• Gerät: %4$s\n• Winkelmodus: %5$s</string>
+    <string name="feedback_diagnostics_body">• App-Version: %1$s\n• OS: Android %2$s (API %3$d)\n• Gerät: %4$s\n• Sprache/Region: %5$s\n• Winkelmodus: %6$s</string>
+    <string name="feedback_error_desc_too_short">Bitte gib mindestens %1$d Zeichen ein (%2$d/%1$d)</string>
+    <string name="feedback_error_desc_too_long">Die Beschreibung darf höchstens %1$d Zeichen lang sein</string>
+    <string name="feedback_error_rate_limited">Zu viele Feedback-Anfragen. Bitte warte %1$d Minuten oder nutze E-Mail.</string>
+    <string name="feedback_error_invalid_submission">Bitte prüfe deine Angaben (5–1000 Zeichen) und das E-Mail-Format und versuche es erneut.</string>
     <string name="feedback_submit_success">Vielen Dank für dein Feedback! Deine Rückmeldung wurde erfolgreich übermittelt.</string>
     <string name="feedback_submit_failed">Senden fehlgeschlagen. Prüfe deine Internetverbindung oder nutze E-Mail.</string>
     <string name="feedback_error_server_status">Serverstatus (%1$d). Bitte erneut versuchen oder E-Mail nutzen.</string>

@@ -18,7 +18,7 @@ function doPost(e) {
       formatFeedbackSheet();
     }
 
-    // Append new feedback row (maintaining original 9-column structure)
+    // Append new feedback row (10-column structure including Locale in Column J)
     sheet.appendRow([
       timestamp,
       data.category || "Feedback",
@@ -28,7 +28,8 @@ function doPost(e) {
       data.deviceModel || "N/A",
       data.androidVersion || "N/A",
       data.appVersion || "N/A",
-      data.angleMode || "N/A"
+      data.angleMode || "N/A",
+      data.locale || "N/A"
     ]);
 
     // Automatically purge rows older than 3 months (90 days)
@@ -67,12 +68,12 @@ function doGet(e) {
 
 /**
  * Formats the Calculator Feedback sheet into a clean, modern table interface:
- * 1. Frozen header row (Timestamp, Type, Title, Description, Email, Device, OS Version, App Version, Mode)
+ * 1. Frozen header row (Timestamp, Type, Title, Description, Email, Device, OS Version, App Version, Mode, Locale)
  * 2. Elegant dark Material 3 palette for header (#25183E, white bold text)
  * 3. Text wrapping enabled on all data columns
  * 4. Auto-resized columns so nothing is truncated
- * 5. Alternating row banding with clean dark/light friendly palette
- * 6. Filter view enabled across all 9 columns
+ * 5. Alternating row banding with clean dark/light friendly palette across all rows A:J
+ * 6. Filter view enabled across all 10 columns
  * 7. Conditional formatting badges for 'Bug Report', 'Suggestion', 'Feedback', 'Calculation'
  */
 function formatFeedbackSheet() {
@@ -88,7 +89,8 @@ function formatFeedbackSheet() {
     "Device", 
     "OS Version", 
     "App Version", 
-    "Mode"
+    "Mode",
+    "Locale"
   ];
   
   // 1. Ensure header row 1 is populated (insert row before row 1 if data row exists)
@@ -112,9 +114,9 @@ function formatFeedbackSheet() {
              .setFontFamily("Roboto");
   sheet.setRowHeight(1, 38);
   
-  // 2. Enable text wrapping on all data rows
-  var lastRow = Math.max(sheet.getLastRow(), 2);
-  sheet.getRange(1, 1, lastRow, headers.length)
+  // 2. Enable text wrapping on all grid rows so newly appended rows inherit wrapping
+  var maxRows = Math.max(sheet.getMaxRows(), 2);
+  sheet.getRange(1, 1, maxRows, headers.length)
        .setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP)
        .setVerticalAlignment("middle");
   
@@ -122,37 +124,40 @@ function formatFeedbackSheet() {
   for (var col = 1; col <= headers.length; col++) {
     sheet.autoResizeColumn(col);
   }
-  if (sheet.getColumnWidth(1) < 165) sheet.setColumnWidth(1, 165); // Timestamp
-  if (sheet.getColumnWidth(2) < 140) sheet.setColumnWidth(2, 140); // Type
-  if (sheet.getColumnWidth(3) < 180) sheet.setColumnWidth(3, 200); // Title
-  if (sheet.getColumnWidth(4) < 280) sheet.setColumnWidth(4, 320); // Description
-  if (sheet.getColumnWidth(5) < 180) sheet.setColumnWidth(5, 190); // Email
-  if (sheet.getColumnWidth(6) < 150) sheet.setColumnWidth(6, 160); // Device
-  if (sheet.getColumnWidth(7) < 150) sheet.setColumnWidth(7, 160); // OS Version
-  if (sheet.getColumnWidth(8) < 110) sheet.setColumnWidth(8, 110); // App Version
-  if (sheet.getColumnWidth(9) < 90)  sheet.setColumnWidth(9, 90);   // Mode
+  if (sheet.getColumnWidth(1) < 190) sheet.setColumnWidth(1, 190); // Timestamp
+  if (sheet.getColumnWidth(2) < 145) sheet.setColumnWidth(2, 145); // Type
+  if (sheet.getColumnWidth(3) < 200) sheet.setColumnWidth(3, 200); // Title
+  if (sheet.getColumnWidth(4) < 320) sheet.setColumnWidth(4, 320); // Description
+  if (sheet.getColumnWidth(5) < 200) sheet.setColumnWidth(5, 200); // Email
+  if (sheet.getColumnWidth(6) < 165) sheet.setColumnWidth(6, 165); // Device
+  if (sheet.getColumnWidth(7) < 165) sheet.setColumnWidth(7, 165); // OS Version
+  if (sheet.getColumnWidth(8) < 135) sheet.setColumnWidth(8, 135); // App Version
+  if (sheet.getColumnWidth(9) < 95)  sheet.setColumnWidth(9, 95);   // Mode
+  if (sheet.getColumnWidth(10) < 110) sheet.setColumnWidth(10, 110); // Locale
   
-  // 4. Alternating row banding
+  // 4. Alternating row banding across all 10 columns and full sheet height
   var existingBandings = sheet.getBandings();
   for (var b = 0; b < existingBandings.length; b++) {
     existingBandings[b].remove();
   }
   
-  var bandingRange = sheet.getRange(1, 1, Math.max(lastRow, 30), headers.length);
+  var bandingRange = sheet.getRange(1, 1, maxRows, headers.length);
   var banding = bandingRange.applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, true, false);
   banding.setHeaderRowColor("#25183E")
          .setFirstRowColor("#FFFFFF")
          .setSecondRowColor("#F6F3FA");
          
-  // 5. Add filter view if not already present
-  if (sheet.getFilter() === null) {
-    sheet.getRange(1, 1, Math.max(lastRow, 1), headers.length).createFilter();
+  // 5. Rebuild filter view across all 10 columns A:J
+  var existingFilter = sheet.getFilter();
+  if (existingFilter !== null) {
+    existingFilter.remove();
   }
+  sheet.getRange(1, 1, maxRows, headers.length).createFilter();
   
-  // 6. Conditional formatting badges for Column B (Type)
+  // 6. Conditional formatting badges for Column B (Type) across all data rows
   sheet.clearConditionalFormatRules();
   var rules = [];
-  var typeRange = sheet.getRange(2, 2, Math.max(lastRow - 1, 1), 1);
+  var typeRange = sheet.getRange(2, 2, Math.max(maxRows - 1, 1), 1);
   
   // Bug Report: Soft Coral / Red badge
   rules.push(SpreadsheetApp.newConditionalFormatRule()

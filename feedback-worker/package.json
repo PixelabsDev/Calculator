@@ -1,0 +1,12 @@
+{
+  "name": "pixelabs-calculator-feedback-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker microservice for Pixelabs Calculator feedback submission, KV IP rate limiting, and 90-day Google Sheet retention cleanup.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
+  }
+}
