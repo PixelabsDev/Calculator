@@ -47,10 +47,25 @@ function escapeSheetTitleForA1(title) {
 }
 
 export function normalizeSpreadsheetId(rawId) {
-  let cleaned = String(rawId || "").trim().replace(/^["']+|["']+$/g, "").trim();
-  const urlMatch = cleaned.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-  if (urlMatch) {
-    return urlMatch[1];
+  let cleaned = String(rawId || "").trim();
+  let start = 0;
+  let end = cleaned.length;
+  while (start < end && (cleaned[start] === '"' || cleaned[start] === "'")) {
+    start++;
+  }
+  while (end > start && (cleaned[end - 1] === '"' || cleaned[end - 1] === "'")) {
+    end--;
+  }
+  cleaned = cleaned.slice(start, end).trim();
+  const marker = "/spreadsheets/d/";
+  const idx = cleaned.indexOf(marker);
+  if (idx !== -1) {
+    const rest = cleaned.slice(idx + marker.length);
+    let stopIdx = 0;
+    while (stopIdx < rest.length && rest[stopIdx] !== "/" && rest[stopIdx] !== "?" && rest[stopIdx] !== "#") {
+      stopIdx++;
+    }
+    return rest.slice(0, stopIdx);
   }
   return cleaned;
 }
