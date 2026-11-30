@@ -106,7 +106,19 @@ android {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.testLogging {
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+          showExceptions = true
+          showCauses = true
+          showStackTraces = true
+        }
+      }
+    }
+  }
 }
 
 tasks.withType<AbstractArchiveTask>().configureEach {

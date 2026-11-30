@@ -45,7 +45,12 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
-        run: ./gradlew test --stacktrace
+        run: |
+          ./gradlew test --stacktrace
+          for i in 1 2 3 4; do
+            echo "=== Stress iteration $i ==="
+            ./gradlew testDebugUnitTest --rerun-tasks --tests "com.example.ReportFeedbackTest" --tests "com.example.CursorAndFormatterTest" --stacktrace
+          done
 
       - name: Run Android Lint (Release)
         run: ./gradlew lintRelease --stacktrace
