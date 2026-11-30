@@ -94,6 +94,7 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
   const kv = createMemoryKv();
   const appendedPayloads = [];
   const headerWrites = [];
+  const formatBatchUpdates = [];
   let nowMs = Date.UTC(2026, 10, 30, 10, 0, 0);
 
   const mockFetch = async (url, init = {}) => {
@@ -104,6 +105,19 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
       return new Response(JSON.stringify({
         sheets: [{ properties: { sheetId: 0, title: "Feedback", index: 0 } }],
       }), { status: 200 });
+    }
+    if (url.includes("?fields=sheets(properties(")) {
+      return new Response(JSON.stringify({
+        sheets: [{
+          properties: { sheetId: 0, title: "Feedback", index: 0, gridProperties: { rowCount: 1000, columnCount: 26 } },
+          bandedRanges: [{ bandedRangeId: 11 }],
+          conditionalFormats: [{}, {}],
+        }],
+      }), { status: 200 });
+    }
+    if (url.endsWith(":batchUpdate")) {
+      formatBatchUpdates.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ replies: [] }), { status: 200 });
     }
     if (url.includes("A1%3AJ1") && (!init.method || init.method === "GET")) {
       return new Response(JSON.stringify({
@@ -203,9 +217,19 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
     assert.equal(body.status, "success");
   }
 
-  // Verify J1 header was written once without overwriting A1:I1, and 10-column order on row 1
+  // Verify J1 header and 10-column Sheet formatting batchUpdate ran once (cached in KV afterwards)
   assert.equal(headerWrites.length, 1);
   assert.deepEqual(headerWrites[0].values, [["Locale"]]);
+  assert.equal(formatBatchUpdates.length, 1);
+  const fmtReqs = formatBatchUpdates[0].requests;
+  const bandingReq = fmtReqs.find((r) => r.addBanding);
+  assert.equal(bandingReq.addBanding.bandedRange.range.endColumnIndex, 10);
+  assert.equal(bandingReq.addBanding.bandedRange.range.endRowIndex, 1000);
+  const filterReq = fmtReqs.find((r) => r.setBasicFilter);
+  assert.equal(filterReq.setBasicFilter.filter.range.endColumnIndex, 10);
+  assert.equal(filterReq.setBasicFilter.filter.range.endRowIndex, 1000);
+  assert.equal(fmtReqs.filter((r) => r.addConditionalFormatRule).length, 4);
+  assert.equal(await kv.get("meta:sheet-format-v2"), "1");
   assert.deepEqual(appendedPayloads[0].values[0], [
     "2026-11-30T10:00:00.000Z",
     "🐛 Bug Report",

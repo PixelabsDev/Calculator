@@ -110,6 +110,7 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
         const accessToken = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, fetchFn, nowMs);
         const appendResult = await appendFeedbackRow(env.SPREADSHEET_ID, accessToken, validation.data, {
           sheetName: env.SHEET_NAME,
+          kv: env.RATE_LIMIT_KV,
           fetchFn,
           now: new Date(nowMs),
         });
@@ -123,6 +124,7 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
             updatedRows: appendResult.updatedRows,
             updatedColumns: appendResult.updatedColumns,
             localeHeader: appendResult.localeHeaderStatus,
+            sheetFormat: appendResult.sheetFormatStatus,
             timestamp: appendResult.timestamp,
           },
           200
