@@ -1,6 +1,24 @@
 const SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets";
 export const RETENTION_DAYS = 90;
 const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const BASE_HEADERS = [
+  "Timestamp",
+  "Type",
+  "Title",
+  "Description",
+  "Email",
+  "Device",
+  "OS Version",
+  "App Version",
+  "Mode",
+  "Locale",
+];
+
+let verifiedHeaderSheetKey = null;
+
+export function clearHeaderCache() {
+  verifiedHeaderSheetKey = null;
+}
 
 /**
  * Builds the 10-column row preserving the existing 9-column sheet order (A:I)
@@ -28,8 +46,18 @@ function escapeSheetTitleForA1(title) {
   return `'${escaped}'`;
 }
 
+export function normalizeSpreadsheetId(rawId) {
+  let cleaned = String(rawId || "").trim().replace(/^["']+|["']+$/g, "").trim();
+  const urlMatch = cleaned.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (urlMatch) {
+    return urlMatch[1];
+  }
+  return cleaned;
+}
+
 export async function resolveTargetSheet(spreadsheetId, accessToken, preferredSheetName, fetchFn = fetch) {
-  const url = `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title,index)`;
+  const cleanId = normalizeSpreadsheetId(spreadsheetId);
+  const url = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}?fields=sheets.properties(sheetId,title,index)`;
   const resp = await fetchFn(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -51,14 +79,87 @@ export async function resolveTargetSheet(spreadsheetId, accessToken, preferredSh
   return { sheetId: sorted[0].sheetId, title: sorted[0].title };
 }
 
+export async function ensureLocaleHeader(spreadsheetId, accessToken, target, fetchFn = fetch) {
+  const cleanId = normalizeSpreadsheetId(spreadsheetId);
+  const cacheKey = `${cleanId}:${target.sheetId}`;
+  if (verifiedHeaderSheetKey === cacheKey) {
+    return { status: "cached" };
+  }
+
+  const headerRangeA1 = `${escapeSheetTitleForA1(target.title)}!A1:J1`;
+  const getUrl = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values/${encodeURIComponent(headerRangeA1)}`;
+  const getResp = await fetchFn(getUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const getData = await getResp.json().catch(() => ({}));
+  if (!getResp.ok) {
+    throw new Error(`Google Sheets header check failed (${getResp.status}): ${getData.error?.message || "unknown error"}`);
+  }
+
+  const row1 = Array.isArray(getData.values) && Array.isArray(getData.values[0]) ? getData.values[0] : [];
+  const colJ = row1[9] !== undefined ? String(row1[9]).trim() : "";
+
+  if (row1.length === 0) {
+    const fullHeaderA1 = `${escapeSheetTitleForA1(target.title)}!A1:J1`;
+    const putUrl = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values/${encodeURIComponent(fullHeaderA1)}?valueInputOption=USER_ENTERED`;
+    const putResp = await fetchFn(putUrl, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        range: fullHeaderA1,
+        majorDimension: "ROWS",
+        values: [BASE_HEADERS],
+      }),
+    });
+    const putData = await putResp.json().catch(() => ({}));
+    if (!putResp.ok) {
+      throw new Error(`Google Sheets A1:J1 header write failed (${putResp.status}): ${putData.error?.message || "unknown error"}`);
+    }
+    verifiedHeaderSheetKey = cacheKey;
+    return { status: "initialized" };
+  }
+
+  if (!colJ) {
+    // Write strictly to J1 so existing headers A1:I1 and all formatting stay untouched
+    const j1RangeA1 = `${escapeSheetTitleForA1(target.title)}!J1`;
+    const putUrl = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values/${encodeURIComponent(j1RangeA1)}?valueInputOption=USER_ENTERED`;
+    const putResp = await fetchFn(putUrl, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        range: j1RangeA1,
+        majorDimension: "ROWS",
+        values: [["Locale"]],
+      }),
+    });
+    const putData = await putResp.json().catch(() => ({}));
+    if (!putResp.ok) {
+      throw new Error(`Google Sheets J1 header write failed (${putResp.status}): ${putData.error?.message || "unknown error"}`);
+    }
+    verifiedHeaderSheetKey = cacheKey;
+    return { status: "added" };
+  }
+
+  verifiedHeaderSheetKey = cacheKey;
+  return { status: "present" };
+}
+
 export async function appendFeedbackRow(spreadsheetId, accessToken, payload, { sheetName, fetchFn = fetch, now = new Date() } = {}) {
-  const target = await resolveTargetSheet(spreadsheetId, accessToken, sheetName, fetchFn);
+  const cleanId = normalizeSpreadsheetId(spreadsheetId);
+  const target = await resolveTargetSheet(cleanId, accessToken, sheetName, fetchFn);
+  const headerResult = await ensureLocaleHeader(cleanId, accessToken, target, fetchFn);
   const timestampIso = now.toISOString();
   const row = buildSheetRow(payload, timestampIso);
 
   const rangeA1 = `${escapeSheetTitleForA1(target.title)}!A:J`;
   const url =
-    `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(rangeA1)}:append` +
+    `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values/${encodeURIComponent(rangeA1)}:append` +
     `?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
 
   const resp = await fetchFn(url, {
@@ -80,6 +181,9 @@ export async function appendFeedbackRow(spreadsheetId, accessToken, payload, { s
 
   return {
     updatedRange: data.updates?.updatedRange || rangeA1,
+    updatedRows: data.updates?.updatedRows ?? 1,
+    updatedColumns: data.updates?.updatedColumns ?? row.length,
+    localeHeaderStatus: headerResult.status,
     timestamp: timestampIso,
   };
 }
@@ -150,9 +254,10 @@ export function collectExpiredRowRanges(columnAValues, cutoffMs) {
 }
 
 export async function purgeExpiredFeedbackRows(spreadsheetId, accessToken, { sheetName, fetchFn = fetch, nowMs = Date.now() } = {}) {
-  const target = await resolveTargetSheet(spreadsheetId, accessToken, sheetName, fetchFn);
+  const cleanId = normalizeSpreadsheetId(spreadsheetId);
+  const target = await resolveTargetSheet(cleanId, accessToken, sheetName, fetchFn);
   const rangeA1 = `${escapeSheetTitleForA1(target.title)}!A2:A`;
-  const readUrl = `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(rangeA1)}?valueRenderOption=FORMATTED_VALUE`;
+  const readUrl = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values/${encodeURIComponent(rangeA1)}?valueRenderOption=FORMATTED_VALUE`;
 
   const readResp = await fetchFn(readUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -181,7 +286,7 @@ export async function purgeExpiredFeedbackRows(spreadsheetId, accessToken, { she
     },
   }));
 
-  const batchUrl = `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}:batchUpdate`;
+  const batchUrl = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}:batchUpdate`;
   const batchResp = await fetchFn(batchUrl, {
     method: "POST",
     headers: {

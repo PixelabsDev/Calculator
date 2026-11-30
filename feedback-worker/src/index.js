@@ -107,20 +107,22 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
       }
 
       try {
-        await recordRateLimitHit(env.RATE_LIMIT_KV, rateState, nowMs);
-
         const accessToken = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, fetchFn, nowMs);
         const appendResult = await appendFeedbackRow(env.SPREADSHEET_ID, accessToken, validation.data, {
           sheetName: env.SHEET_NAME,
           fetchFn,
           now: new Date(nowMs),
         });
+        await recordRateLimitHit(env.RATE_LIMIT_KV, rateState, nowMs);
 
         return jsonResponse(
           {
             status: "success",
             message: "Feedback recorded successfully",
             updatedRange: appendResult.updatedRange,
+            updatedRows: appendResult.updatedRows,
+            updatedColumns: appendResult.updatedColumns,
+            localeHeader: appendResult.localeHeaderStatus,
             timestamp: appendResult.timestamp,
           },
           200

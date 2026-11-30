@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 
 import { clearTokenCache, createSignedJwt } from "../src/auth.js";
 import { createWorkerHandler } from "../src/index.js";
-import { buildSheetRow, collectExpiredRowRanges, parseSheetTimestamp } from "../src/sheets.js";
+import {
+  buildSheetRow,
+  clearHeaderCache,
+  collectExpiredRowRanges,
+  normalizeSpreadsheetId,
+  parseSheetTimestamp,
+} from "../src/sheets.js";
 
 function createMemoryKv() {
   const store = new Map();
@@ -81,9 +87,11 @@ test("Web Crypto RS256 JWT signs claims verifiable with RSA public key", async (
 
 test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate limiting", async () => {
   clearTokenCache();
+  clearHeaderCache();
   const { serviceAccountJson } = await generateEphemeralServiceAccount();
   const kv = createMemoryKv();
   const appendedPayloads = [];
+  const headerWrites = [];
   let nowMs = Date.UTC(2026, 10, 30, 10, 0, 0);
 
   const mockFetch = async (url, init = {}) => {
@@ -95,9 +103,20 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
         sheets: [{ properties: { sheetId: 0, title: "Feedback", index: 0 } }],
       }), { status: 200 });
     }
+    if (url.includes("A1%3AJ1") && (!init.method || init.method === "GET")) {
+      return new Response(JSON.stringify({
+        values: [["Timestamp", "Type", "Title", "Description", "Email", "Device", "OS Version", "App Version", "Mode"]],
+      }), { status: 200 });
+    }
+    if (url.includes("J1") && init.method === "PUT") {
+      headerWrites.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ updatedRange: "'Feedback'!J1" }), { status: 200 });
+    }
     if (url.includes(":append")) {
       appendedPayloads.push(JSON.parse(init.body));
-      return new Response(JSON.stringify({ updates: { updatedRange: "'Feedback'!A42:J42" } }), { status: 200 });
+      return new Response(JSON.stringify({
+        updates: { updatedRange: "'Feedback'!A42:J42", updatedRows: 1, updatedColumns: 10 },
+      }), { status: 200 });
     }
     throw new Error(`Unexpected fetch URL: ${url}`);
   };
@@ -182,7 +201,9 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
     assert.equal(body.status, "success");
   }
 
-  // Verify 10-column order and formula sanitization on row 1
+  // Verify J1 header was written once without overwriting A1:I1, and 10-column order on row 1
+  assert.equal(headerWrites.length, 1);
+  assert.deepEqual(headerWrites[0].values, [["Locale"]]);
   assert.deepEqual(appendedPayloads[0].values[0], [
     "2026-11-30T10:00:00.000Z",
     "🐛 Bug Report",
@@ -285,4 +306,9 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
   assert.equal(buildSheetRow({ description: "hello" }, "2026-11-30T00:00:00Z").length, 10);
   assert.ok(parseSheetTimestamp("2026-08-20 08:30:00") !== null);
   assert.deepEqual(collectExpiredRowRanges([], nowMs), []);
+  assert.equal(
+    normalizeSpreadsheetId('  "https://docs.google.com/spreadsheets/d/abc123_XYZ-9/edit#gid=0" \n'),
+    "abc123_XYZ-9"
+  );
+  assert.equal(normalizeSpreadsheetId("  plainSheetId_42  \n"), "plainSheetId_42");
 });
