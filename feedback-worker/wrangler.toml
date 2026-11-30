@@ -11,4 +11,4 @@ crons = ["0 2 * * *"]
 # Bind Cloudflare KV namespace for anonymous IP rate limiting (3 submissions / 600s)
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
-id = "REPLACE_WITH_RATE_LIMIT_KV_ID"
+id = "7169efd20482472b94ac20af79ee4547"
