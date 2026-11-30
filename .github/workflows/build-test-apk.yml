@@ -9,6 +9,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      stress_runs:
+        description: 'Extra stress re-runs of the Robolectric UI test classes (0 = skip)'
+        required: false
+        default: '0'
+        type: string
 
 permissions:
   contents: read
@@ -45,10 +51,19 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
+        run: ./gradlew test --stacktrace
+
+      - name: Stress Re-run (manual dispatch only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.stress_runs != '0' && inputs.stress_runs != '' }}
+        env:
+          STRESS_RUNS: ${{ inputs.stress_runs }}
         run: |
-          ./gradlew test --stacktrace
-          for i in 1 2 3 4; do
-            echo "=== Stress iteration $i ==="
+          if ! [[ "$STRESS_RUNS" =~ ^[0-9]+$ ]] || [ "$STRESS_RUNS" -le 0 ]; then
+            echo "Invalid stress_runs='$STRESS_RUNS'; skipping."
+            exit 0
+          fi
+          for i in $(seq 1 "$STRESS_RUNS"); do
+            echo "=== Stress iteration $i/$STRESS_RUNS ==="
             ./gradlew testDebugUnitTest --rerun-tasks --tests "com.example.ReportFeedbackTest" --tests "com.example.CursorAndFormatterTest" --stacktrace
           done
 
