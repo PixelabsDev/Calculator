@@ -1,0 +1,288 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { clearTokenCache, createSignedJwt } from "../src/auth.js";
+import { createWorkerHandler } from "../src/index.js";
+import { buildSheetRow, collectExpiredRowRanges, parseSheetTimestamp } from "../src/sheets.js";
+
+function createMemoryKv() {
+  const store = new Map();
+  return {
+    store,
+    async get(key, type) {
+      const entry = store.get(key);
+      if (!entry) return null;
+      return type === "json" ? JSON.parse(entry.value) : entry.value;
+    },
+    async put(key, value, options = {}) {
+      store.set(key, { value, options });
+    },
+  };
+}
+
+async function generateEphemeralServiceAccount() {
+  const keyPair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"]
+  );
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey));
+  const b64 = Buffer.from(pkcs8).toString("base64").match(/.{1,64}/g).join("\n");
+  const pem = `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----`;
+  return {
+    publicKey: keyPair.publicKey,
+    serviceAccountJson: JSON.stringify({
+      client_email: "feedback-bot@example.iam.gserviceaccount.com",
+      private_key: pem,
+      token_uri: "https://oauth2.googleapis.com/token",
+    }),
+  };
+}
+
+function decodeBase64UrlToBuffer(segment) {
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (segment.length % 4)) % 4);
+  return Buffer.from(padded, "base64");
+}
+
+test("Web Crypto RS256 JWT signs claims verifiable with RSA public key", async () => {
+  const { publicKey, serviceAccountJson } = await generateEphemeralServiceAccount();
+  const sa = JSON.parse(serviceAccountJson);
+  const nowSec = 1_760_000_000;
+
+  const jwt = await createSignedJwt(
+    { clientEmail: sa.client_email, privateKey: sa.private_key, tokenUri: sa.token_uri },
+    nowSec
+  );
+
+  const [headerB64, payloadB64, sigB64] = jwt.split(".");
+  assert.ok(headerB64 && payloadB64 && sigB64);
+
+  const header = JSON.parse(decodeBase64UrlToBuffer(headerB64).toString("utf8"));
+  const payload = JSON.parse(decodeBase64UrlToBuffer(payloadB64).toString("utf8"));
+  assert.deepEqual(header, { alg: "RS256", typ: "JWT" });
+  assert.equal(payload.iss, sa.client_email);
+  assert.equal(payload.scope, "https://www.googleapis.com/auth/spreadsheets");
+  assert.equal(payload.iat, nowSec);
+  assert.equal(payload.exp, nowSec + 3600);
+
+  const verified = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    publicKey,
+    decodeBase64UrlToBuffer(sigB64),
+    new TextEncoder().encode(`${headerB64}.${payloadB64}`)
+  );
+  assert.equal(verified, true);
+});
+
+test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate limiting", async () => {
+  clearTokenCache();
+  const { serviceAccountJson } = await generateEphemeralServiceAccount();
+  const kv = createMemoryKv();
+  const appendedPayloads = [];
+  let nowMs = Date.UTC(2026, 10, 30, 10, 0, 0);
+
+  const mockFetch = async (url, init = {}) => {
+    if (url.startsWith("https://oauth2.googleapis.com/token")) {
+      return new Response(JSON.stringify({ access_token: "ya29.test-token", expires_in: 3600 }), { status: 200 });
+    }
+    if (url.includes("?fields=sheets.properties")) {
+      return new Response(JSON.stringify({
+        sheets: [{ properties: { sheetId: 0, title: "Feedback", index: 0 } }],
+      }), { status: 200 });
+    }
+    if (url.includes(":append")) {
+      appendedPayloads.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ updates: { updatedRange: "'Feedback'!A42:J42" } }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  const handler = createWorkerHandler({ fetchFn: mockFetch, nowProvider: () => nowMs });
+  const env = {
+    RATE_LIMIT_KV: kv,
+    GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+    SPREADSHEET_ID: "sheet-id-123",
+  };
+
+  // 1. OPTIONS CORS preflight
+  const optRes = await handler.fetch(new Request("https://worker.dev", { method: "OPTIONS" }), env);
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get("Access-Control-Allow-Origin"), "*");
+
+  // 2. GET rejected with 405
+  const getRes = await handler.fetch(new Request("https://worker.dev", { method: "GET" }), env);
+  assert.equal(getRes.status, 405);
+
+  // 3. Description < 5 trimmed chars -> 400
+  const shortRes = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.7", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "  hi  " }),
+    }),
+    env
+  );
+  assert.equal(shortRes.status, 400);
+
+  // 4. Description > 1000 chars -> 400
+  const longRes = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.7", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "a".repeat(1001) }),
+    }),
+    env
+  );
+  assert.equal(longRes.status, 400);
+
+  // 5. Invalid contactEmail -> 400
+  const badEmailRes = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.7", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Valid message", contactEmail: "not-an-email" }),
+    }),
+    env
+  );
+  assert.equal(badEmailRes.status, 400);
+
+  // Validation failures above must not have consumed rate limit slots
+  assert.equal(appendedPayloads.length, 0);
+
+  // 6. Three valid submissions from same IP -> 200; 4th -> 429 with Retry-After: 600
+  for (let i = 1; i <= 3; i++) {
+    const okRes = await handler.fetch(
+      new Request("https://worker.dev", {
+        method: "POST",
+        headers: { "CF-Connecting-IP": "198.51.100.7", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category: "🐛 Bug Report",
+          title: "German paste",
+          description: i === 1 ? "=1/0 fails on German locale" : `Feedback message #${i}`,
+          contactEmail: "tester@example.com",
+          includeDiagnostics: true,
+          diagnostics: {
+            appVersion: "19.9.2 (190902)",
+            os: "Android 15 (API 35)",
+            deviceModel: "Google Pixel 8",
+            locale: "de-DE",
+            angleMode: "DEG",
+          },
+        }),
+      }),
+      env
+    );
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.equal(body.status, "success");
+  }
+
+  // Verify 10-column order and formula sanitization on row 1
+  assert.deepEqual(appendedPayloads[0].values[0], [
+    "2026-11-30T10:00:00.000Z",
+    "🐛 Bug Report",
+    "German paste",
+    "'=1/0 fails on German locale",
+    "tester@example.com",
+    "Google Pixel 8",
+    "Android 15 (API 35)",
+    "19.9.2 (190902)",
+    "DEG",
+    "de-DE",
+  ]);
+
+  const rateLimitedRes = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.7", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Fourth rapid attempt" }),
+    }),
+    env
+  );
+  assert.equal(rateLimitedRes.status, 429);
+  assert.equal(rateLimitedRes.headers.get("Retry-After"), "600");
+
+  // 7. Different IP still succeeds
+  const otherIpRes = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "203.0.113.99", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Other user feedback" }),
+    }),
+    env
+  );
+  assert.equal(otherIpRes.status, 200);
+
+  // 8. After 601 seconds, original IP is allowed again
+  nowMs += 601_000;
+  const resetRes = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.7", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "After cooldown window" }),
+    }),
+    env
+  );
+  assert.equal(resetRes.status, 200);
+});
+
+test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse order", async () => {
+  clearTokenCache();
+  const { serviceAccountJson } = await generateEphemeralServiceAccount();
+  const nowMs = Date.UTC(2026, 10, 30, 2, 0, 0); // 2026-11-30T02:00:00Z
+  let batchUpdateBody = null;
+
+  const mockFetch = async (url, init = {}) => {
+    if (url.startsWith("https://oauth2.googleapis.com/token")) {
+      return new Response(JSON.stringify({ access_token: "ya29.cron-token", expires_in: 3600 }), { status: 200 });
+    }
+    if (url.includes("?fields=sheets.properties")) {
+      return new Response(JSON.stringify({
+        sheets: [{ properties: { sheetId: 77, title: "Feedback", index: 0 } }],
+      }), { status: 200 });
+    }
+    if (url.includes("/values/")) {
+      // Rows starting at sheet row 2 (index 1..6)
+      return new Response(JSON.stringify({
+        values: [
+          ["2026-08-15T12:00:00.000Z"], // idx 1 -> >90d -> DELETE
+          ["2026-08-20 08:30:00"],      // idx 2 -> legacy format >90d -> DELETE
+          ["2026-11-01T10:00:00.000Z"], // idx 3 -> recent -> KEEP
+          ["2026-07-01T00:00:00.000Z"], // idx 4 -> >90d -> DELETE
+          ["invalid-date"],             // idx 5 -> unparseable -> KEEP
+          ["2026-11-29T18:00:00.000Z"], // idx 6 -> recent -> KEEP
+        ],
+      }), { status: 200 });
+    }
+    if (url.endsWith(":batchUpdate")) {
+      batchUpdateBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ replies: [] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  const handler = createWorkerHandler({ fetchFn: mockFetch, nowProvider: () => nowMs });
+  const result = await handler.scheduled(
+    { cron: "0 2 * * *" },
+    {
+      GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+      SPREADSHEET_ID: "sheet-id-123",
+    }
+  );
+
+  assert.equal(result.deletedRows, 3);
+  assert.deepEqual(batchUpdateBody.requests, [
+    { deleteDimension: { range: { sheetId: 77, dimension: "ROWS", startIndex: 4, endIndex: 5 } } },
+    { deleteDimension: { range: { sheetId: 77, dimension: "ROWS", startIndex: 1, endIndex: 3 } } },
+  ]);
+
+  // Helper smoke check
+  assert.equal(buildSheetRow({ description: "hello" }, "2026-11-30T00:00:00Z").length, 10);
+  assert.ok(parseSheetTimestamp("2026-08-20 08:30:00") !== null);
+  assert.deepEqual(collectExpiredRowRanges([], nowMs), []);
+});

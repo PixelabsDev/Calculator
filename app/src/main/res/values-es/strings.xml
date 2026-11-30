@@ -76,7 +76,11 @@
     <string name="feedback_clipboard_label">Comentarios de Calculadora</string>
     <string name="feedback_copied_toast">¡Comentarios copiados!</string>
     <string name="feedback_diagnostics_header">Diagnósticos adjuntos:</string>
-    <string name="feedback_diagnostics_body">• Versión app: %1$s\n• SO: Android %2$s (API %3$d)\n• Dispositivo: %4$s\n• Modo ángulo: %5$s</string>
+    <string name="feedback_diagnostics_body">• Versión app: %1$s\n• SO: Android %2$s (API %3$d)\n• Dispositivo: %4$s\n• Idioma/región: %5$s\n• Modo ángulo: %6$s</string>
+    <string name="feedback_error_desc_too_short">Introduce al menos %1$d caracteres (%2$d/%1$d)</string>
+    <string name="feedback_error_desc_too_long">La descripción no puede superar los %1$d caracteres</string>
+    <string name="feedback_error_rate_limited">Demasiadas solicitudes. Espera %1$d minutos antes de volver a intentarlo o usa Correo.</string>
+    <string name="feedback_error_invalid_submission">Revisa los detalles (5–1000 caracteres) y el formato del correo e inténtalo de nuevo.</string>
     <string name="feedback_submit_success">¡Gracias por tus comentarios! Tu respuesta se ha enviado correctamente.</string>
     <string name="feedback_submit_failed">Error al enviar. Comprueba tu conexión a Internet o usa Correo.</string>
     <string name="feedback_error_server_status">El servidor devolvió el estado (%1$d). Inténtalo de nuevo o usa Correo.</string>

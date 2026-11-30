@@ -1,0 +1,14 @@
+name = "pixelabs-calculator-feedback"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+account_id = "9625fe01935fe2d1dd51d4165f237a99"
+
+# Daily 02:00 UTC Cron Trigger: mirrors legacy Code.gs 90-day retention cleanup
+[triggers]
+crons = ["0 2 * * *"]
+
+# Bind Cloudflare KV namespace for anonymous IP rate limiting (3 submissions / 600s)
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "REPLACE_WITH_RATE_LIMIT_KV_ID"

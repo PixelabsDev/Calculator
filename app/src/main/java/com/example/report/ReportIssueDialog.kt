@@ -83,6 +83,7 @@ fun ReportIssueDialog(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val submitState by viewModel.reportSubmitState.collectAsState()
+    val isRadMode by viewModel.isRadMode.collectAsState()
 
     val categories = listOf(
         "🐛 ${stringResource(R.string.feedback_type_bug)}",
@@ -113,21 +114,47 @@ fun ReportIssueDialog(
     val chipUnselectedBg = colorScheme.surfaceContainer
 
     fun handleSubmit() {
+        val trimmedLength = FeedbackConstraints.trimmedLength(description)
         val trimmedEmail = email.trim()
-        if (description.isBlank()) {
-            Toast.makeText(context, context.getString(R.string.feedback_toast_enter_details), Toast.LENGTH_SHORT).show()
-        } else if (trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail)) {
-            emailError = context.getString(R.string.feedback_error_invalid_email)
-            Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
-        } else {
-            emailError = null
-            viewModel.submitReportToSheet(
-                category = selectedCategory,
-                title = title.ifBlank { context.getString(R.string.feedback_default_title) },
-                description = description,
-                email = trimmedEmail,
-                includeDiagnostics = includeDiagnostics
-            )
+        when {
+            trimmedLength == 0 -> {
+                Toast.makeText(context, context.getString(R.string.feedback_toast_enter_details), Toast.LENGTH_SHORT).show()
+            }
+            trimmedLength < FeedbackConstraints.MIN_DESCRIPTION_LENGTH -> {
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        R.string.feedback_error_desc_too_short,
+                        FeedbackConstraints.MIN_DESCRIPTION_LENGTH,
+                        trimmedLength
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            trimmedLength > FeedbackConstraints.MAX_DESCRIPTION_LENGTH -> {
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        R.string.feedback_error_desc_too_long,
+                        FeedbackConstraints.MAX_DESCRIPTION_LENGTH
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail) -> {
+                emailError = context.getString(R.string.feedback_error_invalid_email)
+                Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
+            }
+            else -> {
+                emailError = null
+                viewModel.submitReportToSheet(
+                    category = selectedCategory,
+                    title = title.ifBlank { context.getString(R.string.feedback_default_title) },
+                    description = description,
+                    email = trimmedEmail,
+                    includeDiagnostics = includeDiagnostics
+                )
+            }
         }
     }
 
@@ -419,81 +446,28 @@ fun ReportIssueDialog(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedTextField(
-                                value = description,
-                                onValueChange = { description = it },
-                                label = { Text(stringResource(R.string.feedback_hint_description)) },
-                                placeholder = { Text(stringResource(R.string.feedback_placeholder_description)) },
-                                minLines = 3,
-                                maxLines = 5,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("report_desc_input"),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = accentColor,
-                                    unfocusedBorderColor = inputBorder
-                                )
+                            DescriptionInputField(
+                                description = description,
+                                onDescriptionChange = { description = it },
+                                accentColor = accentColor,
+                                inputBorder = inputBorder,
+                                subtextColor = subtextColor
                             )
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { includeDiagnostics = !includeDiagnostics }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = includeDiagnostics,
-                                    onCheckedChange = { includeDiagnostics = it },
-                                    colors = CheckboxDefaults.colors(checkedColor = accentColor)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.feedback_checkbox_diagnostics),
-                                    style = MaterialTheme.typography.bodySmall.copy(color = textColor, fontSize = 11.sp)
-                                )
-                            }
-
-                            AnimatedVisibility(visible = includeDiagnostics) {
-                                DiagnosticsCard(
-                                    isRadMode = viewModel.isRadMode.collectAsState().value,
-                                    cardBg = cardBg,
-                                    accentColor = accentColor,
-                                    subtextColor = subtextColor
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { userConsentAgreed = !userConsentAgreed }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = userConsentAgreed,
-                                    onCheckedChange = { userConsentAgreed = it },
-                                    colors = CheckboxDefaults.colors(checkedColor = accentColor)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.feedback_checkbox_consent),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = textColor,
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp
-                                    )
-                                )
-                            }
-
-                            ActionButtons(
-                                submitState = submitState,
+                            FeedbackOptionsAndActionsSection(
+                                includeDiagnostics = includeDiagnostics,
+                                onIncludeDiagnosticsChange = { includeDiagnostics = it },
                                 userConsentAgreed = userConsentAgreed,
+                                onUserConsentChange = { userConsentAgreed = it },
+                                description = description,
+                                submitState = submitState,
+                                isRadMode = isRadMode,
+                                cardBg = cardBg,
                                 accentColor = accentColor,
+                                textColor = textColor,
+                                subtextColor = subtextColor,
                                 isDark = isDark,
+                                compact = true,
                                 onSubmit = { handleSubmit() },
                                 onEmail = { handleEmail() },
                                 onCopy = { handleCopy() }
@@ -554,21 +528,12 @@ fun ReportIssueDialog(
                             )
                         )
 
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = { Text(stringResource(R.string.feedback_hint_description)) },
-                            placeholder = { Text(stringResource(R.string.feedback_placeholder_description)) },
-                            minLines = 3,
-                            maxLines = 5,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("report_desc_input"),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = accentColor,
-                                unfocusedBorderColor = inputBorder
-                            )
+                        DescriptionInputField(
+                            description = description,
+                            onDescriptionChange = { description = it },
+                            accentColor = accentColor,
+                            inputBorder = inputBorder,
+                            subtextColor = subtextColor
                         )
 
                         OutlinedTextField(
@@ -623,64 +588,20 @@ fun ReportIssueDialog(
                             )
                         )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { includeDiagnostics = !includeDiagnostics }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = includeDiagnostics,
-                                onCheckedChange = { includeDiagnostics = it },
-                                colors = CheckboxDefaults.colors(checkedColor = accentColor)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.feedback_checkbox_diagnostics),
-                                style = MaterialTheme.typography.bodySmall.copy(color = textColor, fontSize = 11.5.sp)
-                            )
-                        }
-
-                        AnimatedVisibility(visible = includeDiagnostics) {
-                            DiagnosticsCard(
-                                isRadMode = viewModel.isRadMode.collectAsState().value,
-                                cardBg = cardBg,
-                                accentColor = accentColor,
-                                subtextColor = subtextColor
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { userConsentAgreed = !userConsentAgreed }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = userConsentAgreed,
-                                onCheckedChange = { userConsentAgreed = it },
-                                colors = CheckboxDefaults.colors(checkedColor = accentColor)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.feedback_checkbox_consent),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    color = textColor,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp
-                                )
-                            )
-                        }
-
-                        ActionButtons(
-                            submitState = submitState,
+                        FeedbackOptionsAndActionsSection(
+                            includeDiagnostics = includeDiagnostics,
+                            onIncludeDiagnosticsChange = { includeDiagnostics = it },
                             userConsentAgreed = userConsentAgreed,
+                            onUserConsentChange = { userConsentAgreed = it },
+                            description = description,
+                            submitState = submitState,
+                            isRadMode = isRadMode,
+                            cardBg = cardBg,
                             accentColor = accentColor,
+                            textColor = textColor,
+                            subtextColor = subtextColor,
                             isDark = isDark,
+                            compact = false,
                             onSubmit = { handleSubmit() },
                             onEmail = { handleEmail() },
                             onCopy = { handleCopy() }
@@ -812,6 +733,179 @@ private fun CategoryChipGrid(
 }
 
 @Composable
+private fun DescriptionInputField(
+    description: String,
+    onDescriptionChange: (String) -> Unit,
+    accentColor: Color,
+    inputBorder: Color,
+    subtextColor: Color
+) {
+    val trimmedLength = FeedbackConstraints.trimmedLength(description)
+    val isTooShort = trimmedLength in 1 until FeedbackConstraints.MIN_DESCRIPTION_LENGTH
+    val isTooLong = trimmedLength > FeedbackConstraints.MAX_DESCRIPTION_LENGTH
+    val isError = isTooShort || isTooLong
+    val colorScheme = MaterialTheme.colorScheme
+
+    OutlinedTextField(
+        value = description,
+        onValueChange = onDescriptionChange,
+        label = { Text(stringResource(R.string.feedback_hint_description)) },
+        placeholder = { Text(stringResource(R.string.feedback_placeholder_description)) },
+        minLines = 3,
+        maxLines = 5,
+        isError = isError,
+        supportingText = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when {
+                    isTooShort -> Text(
+                        text = stringResource(
+                            R.string.feedback_error_desc_too_short,
+                            FeedbackConstraints.MIN_DESCRIPTION_LENGTH,
+                            trimmedLength
+                        ),
+                        color = colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("report_desc_error")
+                    )
+                    isTooLong -> Text(
+                        text = stringResource(
+                            R.string.feedback_error_desc_too_long,
+                            FeedbackConstraints.MAX_DESCRIPTION_LENGTH
+                        ),
+                        color = colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("report_desc_error")
+                    )
+                    else -> Spacer(modifier = Modifier.weight(1f))
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.feedback_desc_counter,
+                        trimmedLength,
+                        FeedbackConstraints.MAX_DESCRIPTION_LENGTH
+                    ),
+                    color = if (isTooLong) colorScheme.error else subtextColor,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    modifier = Modifier.testTag("report_desc_counter")
+                )
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("report_desc_input"),
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = accentColor,
+            unfocusedBorderColor = inputBorder,
+            errorBorderColor = colorScheme.error,
+            errorLabelColor = colorScheme.error
+        )
+    )
+}
+
+@Composable
+private fun FeedbackOptionsAndActionsSection(
+    includeDiagnostics: Boolean,
+    onIncludeDiagnosticsChange: (Boolean) -> Unit,
+    userConsentAgreed: Boolean,
+    onUserConsentChange: (Boolean) -> Unit,
+    description: String,
+    submitState: ReportSubmitState,
+    isRadMode: Boolean,
+    cardBg: Color,
+    accentColor: Color,
+    textColor: Color,
+    subtextColor: Color,
+    isDark: Boolean,
+    compact: Boolean,
+    onSubmit: () -> Unit,
+    onEmail: () -> Unit,
+    onCopy: () -> Unit
+) {
+    val verticalPadding = if (compact) 2.dp else 4.dp
+    val iconSpacer = if (compact) 4.dp else 6.dp
+    val diagTextSize = if (compact) 11.sp else 11.5.sp
+    val consentLineHeight = if (compact) 15.sp else 16.sp
+    val canSubmit = userConsentAgreed &&
+        FeedbackConstraints.isDescriptionValid(description) &&
+        submitState !is ReportSubmitState.Submitting
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onIncludeDiagnosticsChange(!includeDiagnostics) }
+            .padding(vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = includeDiagnostics,
+            onCheckedChange = onIncludeDiagnosticsChange,
+            modifier = Modifier.testTag("report_diagnostics_checkbox"),
+            colors = CheckboxDefaults.colors(checkedColor = accentColor)
+        )
+        Spacer(modifier = Modifier.width(iconSpacer))
+        Text(
+            text = stringResource(R.string.feedback_checkbox_diagnostics),
+            style = MaterialTheme.typography.bodySmall.copy(color = textColor, fontSize = diagTextSize)
+        )
+    }
+
+    AnimatedVisibility(visible = includeDiagnostics) {
+        DiagnosticsCard(
+            isRadMode = isRadMode,
+            cardBg = cardBg,
+            accentColor = accentColor,
+            subtextColor = subtextColor
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onUserConsentChange(!userConsentAgreed) }
+            .padding(vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = userConsentAgreed,
+            onCheckedChange = onUserConsentChange,
+            modifier = Modifier.testTag("report_consent_checkbox"),
+            colors = CheckboxDefaults.colors(checkedColor = accentColor)
+        )
+        Spacer(modifier = Modifier.width(iconSpacer))
+        Text(
+            text = stringResource(R.string.feedback_checkbox_consent),
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = textColor,
+                fontSize = diagTextSize,
+                lineHeight = consentLineHeight
+            )
+        )
+    }
+
+    ActionButtons(
+        submitState = submitState,
+        canSubmit = canSubmit,
+        accentColor = accentColor,
+        isDark = isDark,
+        onSubmit = onSubmit,
+        onEmail = onEmail,
+        onCopy = onCopy
+    )
+}
+
+@Composable
 private fun DiagnosticsCard(
     isRadMode: Boolean,
     cardBg: Color,
@@ -821,7 +915,9 @@ private fun DiagnosticsCard(
     Card(
         shape = RoundedCornerShape(8.dp),
         colors = CardDefaults.cardColors(containerColor = cardBg),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("report_diagnostics_card")
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -838,10 +934,11 @@ private fun DiagnosticsCard(
             Text(
                 text = stringResource(
                     R.string.feedback_diagnostics_body,
-                    "19.0",
+                    ReportDiagnostics.formatAppVersion(),
                     Build.VERSION.RELEASE,
                     Build.VERSION.SDK_INT,
-                    "${Build.MANUFACTURER} ${Build.MODEL}",
+                    ReportDiagnostics.formatDeviceModel(),
+                    ReportDiagnostics.currentLocaleTag(),
                     if (isRadMode) "RAD" else "DEG"
                 ),
                 style = MaterialTheme.typography.labelSmall.copy(
@@ -849,7 +946,8 @@ private fun DiagnosticsCard(
                     color = subtextColor,
                     fontSize = 9.5.sp,
                     lineHeight = 14.sp
-                )
+                ),
+                modifier = Modifier.testTag("report_diagnostics_body")
             )
         }
     }
@@ -858,7 +956,7 @@ private fun DiagnosticsCard(
 @Composable
 private fun ActionButtons(
     submitState: ReportSubmitState,
-    userConsentAgreed: Boolean,
+    canSubmit: Boolean,
     accentColor: Color,
     isDark: Boolean,
     onSubmit: () -> Unit,
@@ -872,7 +970,7 @@ private fun ActionButtons(
     ) {
         Button(
             onClick = onSubmit,
-            enabled = userConsentAgreed && submitState !is ReportSubmitState.Submitting,
+            enabled = canSubmit,
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = accentColor,
@@ -887,9 +985,11 @@ private fun ActionButtons(
         ) {
             if (submitState is ReportSubmitState.Submitting) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier
+                        .size(18.dp)
+                        .testTag("report_submit_spinner"),
                     strokeWidth = 2.dp,
-                    color = colorScheme.onPrimary
+                    color = colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.feedback_btn_submitting), fontWeight = FontWeight.Bold, fontSize = 13.sp)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.example.BuildConfig
 import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,42 +26,134 @@ sealed interface ReportSubmitState {
     data class Error(val error: String) : ReportSubmitState
 }
 
+/**
+ * Shared client validation limits mirroring the Cloudflare Worker contract.
+ */
+object FeedbackConstraints {
+    const val MIN_DESCRIPTION_LENGTH = 5
+    const val MAX_DESCRIPTION_LENGTH = 1000
+
+    fun trimmedLength(description: String): Int = description.trim().length
+
+    fun isDescriptionValid(description: String): Boolean =
+        trimmedLength(description) in MIN_DESCRIPTION_LENGTH..MAX_DESCRIPTION_LENGTH
+}
+
+/**
+ * Extracts and normalizes runtime device, OS, version, and locale diagnostics.
+ */
+object ReportDiagnostics {
+    private const val DEFAULT_RETRY_AFTER_SECONDS = 600
+
+    fun formatAppVersion(
+        versionName: String = BuildConfig.VERSION_NAME,
+        versionCode: Int = BuildConfig.VERSION_CODE
+    ): String = "${versionName.trim()} ($versionCode)"
+
+    fun formatOsVersion(
+        release: String? = Build.VERSION.RELEASE,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): String {
+        val cleanRelease = release?.trim().orEmpty().ifEmpty { sdkInt.toString() }
+        return "Android $cleanRelease (API $sdkInt)"
+    }
+
+    fun formatDeviceModel(
+        manufacturer: String? = Build.MANUFACTURER,
+        model: String? = Build.MODEL
+    ): String {
+        val cleanMfg = formatManufacturerName(manufacturer.orEmpty())
+        val cleanModel = model?.trim().orEmpty()
+        if (cleanMfg.isEmpty() && cleanModel.isEmpty()) return "Unknown"
+        if (cleanMfg.isEmpty()) return cleanModel
+        if (cleanModel.isEmpty()) return cleanMfg
+        if (cleanModel.equals(cleanMfg, ignoreCase = true)) return cleanMfg
+
+        if (cleanModel.startsWith(cleanMfg, ignoreCase = true)) {
+            val boundaryChar = cleanModel.getOrNull(cleanMfg.length)
+            if (boundaryChar != null && !boundaryChar.isLetterOrDigit()) {
+                return cleanMfg + cleanModel.substring(cleanMfg.length)
+            }
+        }
+        return "$cleanMfg $cleanModel"
+    }
+
+    fun currentLocaleTag(locale: Locale = Locale.getDefault()): String =
+        locale.toLanguageTag().ifBlank { "en-US" }
+
+    internal fun parseRetryAfterSeconds(headerValue: String?, responseBody: String): Int {
+        val headerSeconds = headerValue?.trim()?.toIntOrNull()
+        if (headerSeconds != null && headerSeconds > 0) {
+            return headerSeconds
+        }
+        val bodySeconds = try {
+            JSONObject(responseBody).optInt("retryAfter", 0)
+        } catch (_: Exception) {
+            0
+        }
+        return if (bodySeconds > 0) bodySeconds else DEFAULT_RETRY_AFTER_SECONDS
+    }
+
+    private fun formatManufacturerName(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val normalized = if (trimmed.length > 3 && trimmed.all { !it.isLetter() || it.isUpperCase() }) {
+            trimmed.lowercase(Locale.ROOT)
+        } else {
+            trimmed
+        }
+        return normalized.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString()
+        }
+    }
+}
+
 data class UserReport(
     val category: String,
     val title: String,
     val description: String,
     val email: String = "",
     val includeDiagnostics: Boolean = false,
-    val appVersion: String = "19.0",
-    val androidVersion: String = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-    val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
+    val appVersion: String = ReportDiagnostics.formatAppVersion(),
+    val androidVersion: String = ReportDiagnostics.formatOsVersion(),
+    val deviceModel: String = ReportDiagnostics.formatDeviceModel(),
+    val localeTag: String = ReportDiagnostics.currentLocaleTag(),
     val isRadMode: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )
 
-class ReportManager(private val context: Context) {
+class ReportManager(
+    private val context: Context,
+    private val endpointUrl: String = WEBHOOK_URL
+) {
 
     companion object {
         const val DEVELOPER_EMAIL = "hello@pixelabs.in"
-        const val WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwe1eIw5cNmY2zoa1LMmO3D5bElhnfVE6MpbDk1wc6iePfiQ4Mh_YeNQYAye2TNsune/exec"
+        const val WEBHOOK_URL = "https://pixelabs-calculator-feedback.akhileshsingh65804.workers.dev"
+        private const val OMITTED_DIAGNOSTIC = "N/A (Omitted by user)"
     }
 
     suspend fun submitReportToSheet(report: UserReport): Result<Unit> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
+            val diagnosticsJson = JSONObject().apply {
+                put("appVersion", report.appVersion)
+                put("os", if (report.includeDiagnostics) report.androidVersion else OMITTED_DIAGNOSTIC)
+                put("deviceModel", if (report.includeDiagnostics) report.deviceModel else OMITTED_DIAGNOSTIC)
+                put("locale", if (report.includeDiagnostics) report.localeTag else "N/A")
+                put("angleMode", if (report.includeDiagnostics) (if (report.isRadMode) "RAD" else "DEG") else "N/A")
+            }
+
             val jsonPayload = JSONObject().apply {
-                put("timestamp", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(report.timestamp)))
                 put("category", report.category)
                 put("title", report.title.ifBlank { context.getString(R.string.feedback_default_title) })
-                put("description", report.description)
-                put("email", report.email)
-                put("deviceModel", if (report.includeDiagnostics) report.deviceModel else "N/A (Omitted by user)")
-                put("androidVersion", if (report.includeDiagnostics) report.androidVersion else "N/A (Omitted by user)")
-                put("appVersion", report.appVersion)
-                put("angleMode", if (report.includeDiagnostics) (if (report.isRadMode) "RAD" else "DEG") else "N/A")
+                put("description", report.description.trim())
+                put("contactEmail", report.email.trim())
+                put("includeDiagnostics", report.includeDiagnostics)
+                put("diagnostics", diagnosticsJson)
             }.toString()
 
-            val url = URL(WEBHOOK_URL)
+            val url = URL(endpointUrl)
             connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -76,29 +169,21 @@ class ReportManager(private val context: Context) {
                 os.flush()
             }
 
-            var responseCode = connection.responseCode
-            // Follow 302/301/303/307 redirect from Google Apps Script Web App
-            if (responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
-                responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
-                responseCode == HttpURLConnection.HTTP_SEE_OTHER ||
-                responseCode == 307
-            ) {
-                val redirectLocation = connection.getHeaderField("Location")
-                connection.disconnect()
+            val responseCode = connection.responseCode
+            val stream = if (responseCode >= 400) connection.errorStream else connection.inputStream
+            val responseBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
 
-                if (!redirectLocation.isNullOrEmpty()) {
-                    connection = (URL(redirectLocation).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 15000
-                        readTimeout = 15000
-                    }
-                    responseCode = connection.responseCode
-                }
-            }
-
-            val responseBody = connection.inputStream.bufferedReader().use { it.readText() }
-            if (responseCode in 200..299 && responseBody.contains("\"status\":\"success\"")) {
+            if (responseCode in 200..299 && isSuccessPayload(responseBody)) {
                 Result.success(Unit)
+            } else if (responseCode == 429) {
+                val retryAfterSec = ReportDiagnostics.parseRetryAfterSeconds(
+                    connection.getHeaderField("Retry-After"),
+                    responseBody
+                )
+                val waitMinutes = ((retryAfterSec + 59) / 60).coerceAtLeast(1)
+                Result.failure(Exception(context.getString(R.string.feedback_error_rate_limited, waitMinutes)))
+            } else if (responseCode == 400) {
+                Result.failure(Exception(context.getString(R.string.feedback_error_invalid_submission)))
             } else {
                 Result.failure(Exception(context.getString(R.string.feedback_error_server_status, responseCode)))
             }
@@ -116,6 +201,14 @@ class ReportManager(private val context: Context) {
             try {
                 connection?.disconnect()
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun isSuccessPayload(responseBody: String): Boolean {
+        return try {
+            JSONObject(responseBody).optString("status") == "success"
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -141,6 +234,7 @@ class ReportManager(private val context: Context) {
                 appendLine("App Version: ${report.appVersion}")
                 appendLine("Device: ${report.deviceModel}")
                 appendLine("Android: ${report.androidVersion}")
+                appendLine("Locale: ${report.localeTag}")
                 appendLine("Angle Mode: ${if (report.isRadMode) "Radians (RAD)" else "Degrees (DEG)"}")
                 appendLine("Timestamp: $timeFormatted")
             } else {
@@ -169,7 +263,7 @@ class ReportManager(private val context: Context) {
             appendLine("Details: ${report.description.ifBlank { noDetails }}")
             if (report.includeDiagnostics) {
                 appendLine("Device: ${report.deviceModel} | ${report.androidVersion}")
-                appendLine("App Version: ${report.appVersion} | Mode: ${if (report.isRadMode) "RAD" else "DEG"}")
+                appendLine("App Version: ${report.appVersion} | Locale: ${report.localeTag} | Mode: ${if (report.isRadMode) "RAD" else "DEG"}")
                 appendLine("Time: $timeFormatted")
             }
         }

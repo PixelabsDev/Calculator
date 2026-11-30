@@ -76,7 +76,11 @@
     <string name="feedback_clipboard_label">Commentaires Calculatrice</string>
     <string name="feedback_copied_toast">Commentaires copiés !</string>
     <string name="feedback_diagnostics_header">Diagnostics joints :</string>
-    <string name="feedback_diagnostics_body">• Version app : %1$s\n• OS : Android %2$s (API %3$d)\n• Appareil : %4$s\n• Mode d\'angle : %5$s</string>
+    <string name="feedback_diagnostics_body">• Version app : %1$s\n• OS : Android %2$s (API %3$d)\n• Appareil : %4$s\n• Langue/région : %5$s\n• Mode d\'angle : %6$s</string>
+    <string name="feedback_error_desc_too_short">Veuillez saisir au moins %1$d caractères (%2$d/%1$d)</string>
+    <string name="feedback_error_desc_too_long">La description ne peut pas dépasser %1$d caractères</string>
+    <string name="feedback_error_rate_limited">Trop de demandes d\'envoi. Veuillez patienter %1$d minutes avant de réessayer ou utilisez l\'e-mail.</string>
+    <string name="feedback_error_invalid_submission">Vérifiez vos détails (5 à 1000 caractères) et le format de l\'e-mail, puis réessayez.</string>
     <string name="feedback_submit_success">Merci pour vos commentaires ! Votre réponse a bien été envoyée.</string>
     <string name="feedback_submit_failed">Échec de l\'envoi. Vérifiez votre connexion Internet ou utilisez l\'e-mail.</string>
     <string name="feedback_error_server_status">Le serveur a renvoyé le statut (%1$d). Veuillez réessayer ou utiliser l\'e-mail.</string>
