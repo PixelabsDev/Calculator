@@ -92,8 +92,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -129,6 +131,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -320,12 +323,12 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
         val iconColor = calcColors.icon
 
         val expressionFocusRequester = remember { FocusRequester() }
-        LaunchedEffect(isResultState, showHistoryDrawer, showReportDialog, isPortrait) {
-            if (!isResultState && !showHistoryDrawer && !showReportDialog) {
+        var isEditableAttached by remember { mutableStateOf(false) }
+        LaunchedEffect(isResultState, showHistoryDrawer, showReportDialog, isPortrait, isEditableAttached) {
+            if (!isResultState && !showHistoryDrawer && !showReportDialog && isEditableAttached) {
                 withFrameNanos { }
-                try {
+                if (!isResultState && !showHistoryDrawer && !showReportDialog && isEditableAttached) {
                     expressionFocusRequester.requestFocus()
-                } catch (_: Exception) {
                 }
             }
         }
@@ -837,6 +840,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     previewColor = calcColors.displayPreview,
                                     cursorColor = calcColors.cursor,
                                     focusRequester = expressionFocusRequester,
+                                    onEditableAttachedChange = { isEditableAttached = it },
                                     modifier = Modifier.fillMaxWidth(),
                                     contentVerticalArrangement = Arrangement.Center,
                                     spaceBetweenInputAndPreview = 8.dp
@@ -1278,7 +1282,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                 activeLocale = currentLocale,
                 decimalSeparator = decimalSeparator,
                 colors = calcColors,
-                focusRequester = expressionFocusRequester
+                focusRequester = expressionFocusRequester,
+                onEditableAttachedChange = { isEditableAttached = it }
             )
         }
     }
@@ -1827,6 +1832,7 @@ fun CalculatorExpressionDisplay(
     previewColor: Color,
     cursorColor: Color,
     focusRequester: FocusRequester,
+    onEditableAttachedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     contentVerticalArrangement: Arrangement.Vertical = Arrangement.Bottom,
     spaceBetweenInputAndPreview: Dp = 8.dp
@@ -1852,6 +1858,8 @@ fun CalculatorExpressionDisplay(
 
     var lastTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var isHandleLikelyVisible by remember { mutableStateOf(false) }
+    var isEditableAttached by remember { mutableStateOf(false) }
+    val latestOnEditableAttachedChange by rememberUpdatedState(onEditableAttachedChange)
     var suppressSyncFromField by remember { mutableStateOf(false) }
     val latestFieldValue by rememberUpdatedState(fieldValue)
 
@@ -1910,20 +1918,41 @@ fun CalculatorExpressionDisplay(
             textToolbar.hide()
         }
 
-        if (!isResultState && (isHandleLikelyVisible || edgeDismissRequested)) {
+        if (isResultState) {
+            isHandleLikelyVisible = false
+            focusManager.clearFocus(force = true)
+        } else if (isHandleLikelyVisible || edgeDismissRequested) {
             isHandleLikelyVisible = false
             focusManager.clearFocus(force = true)
             withFrameNanos { }
-            try {
+            if (!isResultState && isEditableAttached) {
                 focusRequester.requestFocus()
-            } catch (_: Exception) {
             }
         }
     }
 
+    // SideEffect runs synchronously during every successful recomposition, before layout/draw.
+    // When isResultState flips false the SelectionContainer's inner Text node is about to be
+    // removed; hiding the toolbar HERE (not in a coroutine) ensures that the
+    // AndroidTextContextMenuToolbarProvider's SnapshotStateObserver never tries to call
+    // positionInRoot / calculateBoundsInRoot on the now-detached LayoutCoordinate, which would
+    // throw "LayoutCoordinate operations are only valid when isAttached is true".
+    val toolbarRef = textToolbar
+    SideEffect {
+        if (!isResultState && toolbarRef.status == TextToolbarStatus.Shown) {
+            toolbarRef.hide()
+        }
+    }
+
     LaunchedEffect(isResultState) {
-        if (isResultState && textToolbar.status == TextToolbarStatus.Shown) {
+        // Belt-and-suspenders: also hide on the coroutine side for cases where the toolbar
+        // appears mid-transition (e.g. result tap activates selection handle then operator fires).
+        if (textToolbar.status == TextToolbarStatus.Shown) {
             textToolbar.hide()
+        }
+        if (!isResultState) {
+            isHandleLikelyVisible = false
+            focusManager.clearFocus(force = true)
         }
     }
 
@@ -2068,84 +2097,113 @@ fun CalculatorExpressionDisplay(
                 SolidColor(if (isCursorVisible) cursorColor else Color.Transparent)
             }
 
-            if (isResultState) {
-                // Evaluated result is strictly read-only: no cursor on tap, while preserving system copy on long-press
-                val resultScrollState = rememberScrollState()
-                LaunchedEffect(formattedInput) {
-                    resultScrollState.scrollTo(resultScrollState.maxValue)
-                }
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                // Keep SelectionContainer permanently attached so Compose 1.9's internal
+                // AndroidTextContextMenuToolbarProvider never queries a detached
+                // LayoutCoordinate when transitioning out of read-only result state.
                 SelectionContainer(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(resultScrollState),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Text(
-                            text = formattedInput,
-                            style = dynamicInputStyle,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .widthIn(min = containerWidth)
-                                .padding(end = 2.dp)
-                                .testTag("calculation_input")
-                        )
-                    }
-                }
-            } else {
-                InterceptPlatformTextInput(
-                    interceptor = { _, _ ->
-                        awaitCancellation()
+                    modifier = if (isResultState) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier
+                            .size(0.dp)
+                            .align(Alignment.TopStart)
                     }
                 ) {
-                    @Suppress("DEPRECATION")
-                    CompositionLocalProvider(LocalTextInputService provides null) {
-                        BasicTextField(
-                            state = textFieldState,
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            scrollState = inputScrollState,
-                            textStyle = dynamicInputStyle,
-                            cursorBrush = activeCursorBrush,
-                            outputTransformation = outputTransformation,
-                            onTextLayout = { getResult ->
-                                lastTextLayout = getResult()
-                            },
+                    if (isResultState) {
+                        // Evaluated result is strictly read-only: no cursor on tap, while preserving system copy on long-press
+                        val resultScrollState = rememberScrollState()
+                        LaunchedEffect(formattedInput) {
+                            resultScrollState.scrollTo(resultScrollState.maxValue)
+                        }
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .magnifier(sourceCenter = { Offset.Unspecified })
-                                .then(edgeAndScrubObserver)
-                                .focusRequester(focusRequester)
-                                .then(
-                                    if (fieldValue.text.isNotEmpty()) {
-                                        Modifier.testTag("calculation_input")
-                                    } else {
-                                        Modifier
+                                .horizontalScroll(resultScrollState),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = formattedInput,
+                                style = dynamicInputStyle,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .widthIn(min = containerWidth)
+                                    .padding(end = 2.dp)
+                                    .testTag("calculation_input")
+                            )
+                        }
+                    }
+                }
+
+                if (!isResultState) {
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            isEditableAttached = false
+                            latestOnEditableAttachedChange(false)
+                        }
+                    }
+                    InterceptPlatformTextInput(
+                        interceptor = { _, _ ->
+                            awaitCancellation()
+                        }
+                    ) {
+                        @Suppress("DEPRECATION")
+                        CompositionLocalProvider(LocalTextInputService provides null) {
+                            BasicTextField(
+                                state = textFieldState,
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                scrollState = inputScrollState,
+                                textStyle = dynamicInputStyle,
+                                cursorBrush = activeCursorBrush,
+                                outputTransformation = outputTransformation,
+                                onTextLayout = { getResult ->
+                                    lastTextLayout = getResult()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .magnifier(sourceCenter = { Offset.Unspecified })
+                                    .then(edgeAndScrubObserver)
+                                    .onGloballyPositioned { coords ->
+                                        val attached = coords.isAttached
+                                        if (isEditableAttached != attached) {
+                                            isEditableAttached = attached
+                                            latestOnEditableAttachedChange(attached)
+                                        }
                                     }
-                                ),
-                            decorator = TextFieldDecorator { innerTextField ->
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.CenterEnd
-                                ) {
-                                    if (fieldValue.text.isEmpty()) {
-                                        Text(
-                                            text = "0",
-                                            style = dynamicInputStyle.copy(color = placeholderColor),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier
-                                                .padding(end = 2.dp)
-                                                .testTag("calculation_input")
-                                        )
+                                    .focusRequester(focusRequester)
+                                    .then(
+                                        if (fieldValue.text.isNotEmpty()) {
+                                            Modifier.testTag("calculation_input")
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                decorator = TextFieldDecorator { innerTextField ->
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        if (fieldValue.text.isEmpty()) {
+                                            Text(
+                                                text = "0",
+                                                style = dynamicInputStyle.copy(color = placeholderColor),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier
+                                                    .padding(end = 2.dp)
+                                                    .testTag("calculation_input")
+                                            )
+                                        }
+                                        innerTextField()
                                     }
-                                    innerTextField()
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -2204,7 +2262,8 @@ fun LandscapeCalculatorLayout(
     activeLocale: Locale,
     decimalSeparator: String,
     colors: CalculatorColors,
-    focusRequester: FocusRequester
+    focusRequester: FocusRequester,
+    onEditableAttachedChange: (Boolean) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val vibrate = rememberVibrator()
@@ -2334,6 +2393,7 @@ fun LandscapeCalculatorLayout(
                     previewColor = colors.displayPreview,
                     cursorColor = colors.cursor,
                     focusRequester = focusRequester,
+                    onEditableAttachedChange = onEditableAttachedChange,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
