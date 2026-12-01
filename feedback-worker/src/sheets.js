@@ -471,6 +471,7 @@ export async function appendFeedbackRow(spreadsheetId, accessToken, payload, { s
   }
 
   return {
+    target,
     updatedRange: data.updates?.updatedRange || rangeA1,
     updatedRows: data.updates?.updatedRows ?? 1,
     updatedColumns: data.updates?.updatedColumns ?? row.length,
@@ -545,10 +546,10 @@ export function collectExpiredRowRanges(columnAValues, cutoffMs) {
   return ranges.reverse();
 }
 
-export async function purgeExpiredFeedbackRows(spreadsheetId, accessToken, { sheetName, fetchFn = fetch, nowMs = Date.now() } = {}) {
+export async function purgeExpiredFeedbackRows(spreadsheetId, accessToken, { sheetName, target = null, fetchFn = fetch, nowMs = Date.now() } = {}) {
   const cleanId = normalizeSpreadsheetId(spreadsheetId);
-  const target = await resolveTargetSheet(cleanId, accessToken, sheetName, fetchFn);
-  const rangeA1 = `${escapeSheetTitleForA1(target.title)}!A2:A`;
+  const resolvedTarget = target || (await resolveTargetSheet(cleanId, accessToken, sheetName, fetchFn));
+  const rangeA1 = `${escapeSheetTitleForA1(resolvedTarget.title)}!A2:A`;
   const readUrl = `${SHEETS_API_BASE}/${encodeURIComponent(cleanId)}/values/${encodeURIComponent(rangeA1)}?valueRenderOption=FORMATTED_VALUE`;
 
   const readResp = await fetchFn(readUrl, {
@@ -564,13 +565,13 @@ export async function purgeExpiredFeedbackRows(spreadsheetId, accessToken, { she
   const deleteRanges = collectExpiredRowRanges(values, cutoffMs);
 
   if (deleteRanges.length === 0) {
-    return { deletedRows: 0, sheetTitle: target.title };
+    return { deletedRows: 0, sheetTitle: resolvedTarget.title };
   }
 
   const requests = deleteRanges.map(({ startIndex, endIndex }) => ({
     deleteDimension: {
       range: {
-        sheetId: target.sheetId,
+        sheetId: resolvedTarget.sheetId,
         dimension: "ROWS",
         startIndex,
         endIndex,
@@ -594,5 +595,5 @@ export async function purgeExpiredFeedbackRows(spreadsheetId, accessToken, { she
   }
 
   const deletedRows = deleteRanges.reduce((sum, r) => sum + (r.endIndex - r.startIndex), 0);
-  return { deletedRows, sheetTitle: target.title };
+  return { deletedRows, sheetTitle: resolvedTarget.title };
 }

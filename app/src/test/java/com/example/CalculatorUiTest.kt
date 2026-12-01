@@ -8,9 +8,16 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.calculator.CalculatorViewModel
+import com.example.data.AppDatabase
+import com.example.data.HistoryEntry
 import com.example.report.EmailValidator
 import com.example.report.ReportSubmitState
 import com.example.ui.theme.MyApplicationTheme
@@ -255,5 +262,104 @@ class CalculatorUiTest {
         )
         assertNotNull(intent)
         assertEquals(android.content.Intent.ACTION_SENDTO, intent.action)
+    }
+
+    @Test
+    fun testHistoryBottomUpLayout_andSwipeToCloseRestrictedToBottomHandle() {
+        runBlocking {
+            val dao = AppDatabase.getDatabase(application).historyDao()
+            dao.deleteAllHistory()
+            val baseTime = 1_700_000_000_000L
+            for (i in 1..12) {
+                dao.insertHistory(
+                    HistoryEntry(
+                        expression = "$i + $i",
+                        result = "${i * 2}",
+                        timestamp = baseTime + i * 1000L
+                    )
+                )
+            }
+        }
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Open History via top icon button
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_list").assertIsDisplayed()
+
+        // 2. Latest entry ("12 + 12") is at the bottom, below older ("11 + 11") and right above bottom handle
+        val newestBounds = composeTestRule.onNodeWithText("12 + 12").fetchSemanticsNode().boundsInRoot
+        val olderBounds = composeTestRule.onNodeWithText("11 + 11").fetchSemanticsNode().boundsInRoot
+        val handleBounds = composeTestRule.onNodeWithTag("history_bottom_handle").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Newest history item (${newestBounds.top}) must be below older item (${olderBounds.top})",
+            newestBounds.top > olderBounds.top
+        )
+        assertTrue(
+            "Newest history item (${newestBounds.bottom}) must sit above bottom handle (${handleBounds.top})",
+            newestBounds.bottom <= handleBounds.top + 1f
+        )
+
+        // 3. Pulling down scrolls toward older history; flicking up on the list NEVER closes the sheet
+        composeTestRule.onNodeWithTag("history_list").performTouchInput { swipeDown() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_list").performTouchInput { swipeUp() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_list").assertIsDisplayed()
+
+        // 4. Swiping up on the bottom handle closes the History sheet
+        composeTestRule.onNodeWithTag("history_bottom_handle").performTouchInput { swipeUp() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_list").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("btn_1").assertIsDisplayed()
+
+        // 5. Existing swipe-down on main display opens History, and top icon button closes it
+        composeTestRule.onRoot().performTouchInput { swipeDown(startY = 450f, endY = 1100f) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_list").assertDoesNotExist()
+    }
+
+    @Test
+    fun testHistoryFewItems_alignedAtBottomAboveHandle() {
+        runBlocking {
+            val dao = AppDatabase.getDatabase(application).historyDao()
+            dao.deleteAllHistory()
+            dao.insertHistory(HistoryEntry(expression = "1 + 1", result = "2", timestamp = 1_700_000_001_000L))
+            dao.insertHistory(HistoryEntry(expression = "2 + 2", result = "4", timestamp = 1_700_000_002_000L))
+        }
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        composeTestRule.waitForIdle()
+
+        val newestBounds = composeTestRule.onNodeWithText("2 + 2").fetchSemanticsNode().boundsInRoot
+        val olderBounds = composeTestRule.onNodeWithText("1 + 1").fetchSemanticsNode().boundsInRoot
+        val handleBounds = composeTestRule.onNodeWithTag("history_bottom_handle").fetchSemanticsNode().boundsInRoot
+        val listBounds = composeTestRule.onNodeWithTag("history_list").fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Newest entry (${newestBounds.top}) must be below older entry (${olderBounds.top})",
+            newestBounds.top > olderBounds.top
+        )
+        assertTrue(
+            "Few history items must anchor near the bottom above handle (newestBottom=${newestBounds.bottom}, handleTop=${handleBounds.top}, listTop=${listBounds.top})",
+            (handleBounds.top - newestBounds.bottom) < 120f
+        )
     }
 }

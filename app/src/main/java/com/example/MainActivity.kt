@@ -125,9 +125,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -540,43 +537,11 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                     label = "historyPageTransition"
                 ) { isHistoryOpen ->
                     if (isHistoryOpen) {
-                        // Full Screen History View with Two-Way Swipe Dismissal
-                        val historyNestedScroll = remember {
-                            object : NestedScrollConnection {
-                                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                                    if (available.y < -35f) {
-                                        showHistoryDrawer = false
-                                    }
-                                    return Offset.Zero
-                                }
-                            }
-                        }
-                        var historyDragAccumulator by remember { mutableFloatStateOf(0f) }
-
+                        // Full Screen History View; vertical drag-to-close is restricted to the bottom handle container
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(appBgColor)
-                                .nestedScroll(historyNestedScroll)
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = { historyDragAccumulator = 0f },
-                                        onDragEnd = {
-                                            if (historyDragAccumulator < -40f) {
-                                                showHistoryDrawer = false
-                                            }
-                                            historyDragAccumulator = 0f
-                                        },
-                                        onDragCancel = { historyDragAccumulator = 0f },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            historyDragAccumulator += dragAmount
-                                            if (historyDragAccumulator < -80f) {
-                                                showHistoryDrawer = false
-                                                change.consume()
-                                            }
-                                        }
-                                    )
-                                }
                         ) {
                         Column(
                             modifier = Modifier
@@ -595,8 +560,11 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                 )
 
                                 LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("history_list"),
+                                    reverseLayout = true,
+                                    verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.Bottom),
                                     horizontalAlignment = Alignment.End
                                 ) {
                                     items(historyList, key = { it.id }) { item ->
@@ -687,6 +655,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .offset { IntOffset(0, animatedHandleOffset.roundToInt()) }
+                                .testTag("history_bottom_handle")
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
                                         onDragStart = { handleDragOffset = 0f },
@@ -699,6 +668,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                         onDragCancel = { handleDragOffset = 0f },
                                         onVerticalDrag = { change, dragAmount ->
                                             handleDragOffset += dragAmount
+                                            change.consume()
                                             if (handleDragOffset < -70f || handleDragOffset > 90f) {
                                                 showHistoryDrawer = false
                                             }
