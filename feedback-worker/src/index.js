@@ -24,8 +24,20 @@ function jsonResponse(body, status, extraHeaders = {}) {
 }
 
 export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.now() } = {}) {
+  async function runRetentionCleanup(env, { accessToken = null, target = null, nowMs = nowProvider() } = {}) {
+    const token = accessToken || (await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, fetchFn, nowMs));
+    const result = await purgeExpiredFeedbackRows(env.SPREADSHEET_ID, token, {
+      sheetName: env.SHEET_NAME,
+      target,
+      fetchFn,
+      nowMs,
+    });
+    console.log(`Retention cleanup finished on "${result.sheetTitle}": deleted ${result.deletedRows} rows.`);
+    return result;
+  }
+
   return {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
@@ -116,6 +128,19 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
         });
         await recordRateLimitHit(env.RATE_LIMIT_KV, rateState, nowMs);
 
+        // Also purge >90-day rows asynchronously on submission without adding latency to 200 OK
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(
+            runRetentionCleanup(env, {
+              accessToken,
+              target: appendResult.target,
+              nowMs,
+            }).catch((cleanupErr) => {
+              console.error("Background retention cleanup error:", cleanupErr?.message || cleanupErr);
+            })
+          );
+        }
+
         return jsonResponse(
           {
             status: "success",
@@ -148,15 +173,7 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
           console.warn("Skipping scheduled feedback retention cleanup: secrets are not configured.");
           return { skipped: true, deletedRows: 0 };
         }
-        const nowMs = nowProvider();
-        const accessToken = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, fetchFn, nowMs);
-        const result = await purgeExpiredFeedbackRows(env.SPREADSHEET_ID, accessToken, {
-          sheetName: env.SHEET_NAME,
-          fetchFn,
-          nowMs,
-        });
-        console.log(`Retention cleanup finished on "${result.sheetTitle}": deleted ${result.deletedRows} rows.`);
-        return result;
+        return runRetentionCleanup(env, { nowMs: nowProvider() });
       })();
 
       if (ctx && typeof ctx.waitUntil === "function") {

@@ -368,3 +368,99 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
   );
   assert.equal(normalizeSpreadsheetId("  plainSheetId_42  \n"), "plainSheetId_42");
 });
+
+test("Feedback POST triggers background 90-day cleanup via ctx.waitUntil without affecting 200 response", async () => {
+  clearTokenCache();
+  clearHeaderCache();
+  clearLocalRateLimitCache();
+  const { serviceAccountJson } = await generateEphemeralServiceAccount();
+  const kv = createMemoryKv();
+  await kv.put("meta:sheet-format-v2", "1");
+
+  const nowMs = Date.UTC(2026, 10, 30, 18, 0, 0);
+  let sheetMetaCalls = 0;
+  let deleteBatchBody = null;
+  let failCleanupRead = false;
+
+  const mockFetch = async (url, init = {}) => {
+    if (url.startsWith("https://oauth2.googleapis.com/token")) {
+      return new Response(JSON.stringify({ access_token: "ya29.bg-token", expires_in: 3600 }), { status: 200 });
+    }
+    if (url.includes("?fields=sheets.properties")) {
+      sheetMetaCalls += 1;
+      return new Response(JSON.stringify({
+        sheets: [{ properties: { sheetId: 55, title: "Feedback", index: 0 } }],
+      }), { status: 200 });
+    }
+    if (url.includes("A1%3AJ1") && (!init.method || init.method === "GET")) {
+      return new Response(JSON.stringify({
+        values: [["Timestamp", "Type", "Title", "Description", "Email", "Device", "OS Version", "App Version", "Mode", "Locale"]],
+      }), { status: 200 });
+    }
+    if (url.includes(":append")) {
+      return new Response(JSON.stringify({
+        updates: { updatedRange: "'Feedback'!A10:J10", updatedRows: 1, updatedColumns: 10 },
+      }), { status: 200 });
+    }
+    if (url.includes("A2%3AA")) {
+      if (failCleanupRead) {
+        return new Response(JSON.stringify({ error: { message: "transient error" } }), { status: 500 });
+      }
+      return new Response(JSON.stringify({
+        values: [
+          ["2026-08-01T00:00:00.000Z"], // idx 1 -> >90d -> DELETE
+          ["2026-11-30T18:00:00.000Z"], // idx 2 -> fresh -> KEEP
+        ],
+      }), { status: 200 });
+    }
+    if (url.endsWith(":batchUpdate")) {
+      deleteBatchBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ replies: [] }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+
+  const handler = createWorkerHandler({ fetchFn: mockFetch, nowProvider: () => nowMs });
+  const env = {
+    RATE_LIMIT_KV: kv,
+    GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+    SPREADSHEET_ID: "sheet-id-123",
+  };
+
+  const bgPromises = [];
+  const ctx = { waitUntil(p) { bgPromises.push(p); } };
+
+  const res1 = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.88", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Verify background purge" }),
+    }),
+    env,
+    ctx
+  );
+  assert.equal(res1.status, 200);
+  assert.equal(bgPromises.length, 1);
+  await Promise.all(bgPromises);
+
+  // Reuses resolved target from appendFeedbackRow (no extra sheet metadata lookup)
+  assert.equal(sheetMetaCalls, 1);
+  assert.deepEqual(deleteBatchBody.requests, [
+    { deleteDimension: { range: { sheetId: 55, dimension: "ROWS", startIndex: 1, endIndex: 2 } } },
+  ]);
+
+  // Background cleanup failure must not fail the 200 response or throw
+  failCleanupRead = true;
+  const bgPromises2 = [];
+  const res2 = await handler.fetch(
+    new Request("https://worker.dev", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.88", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Cleanup failure still returns 200" }),
+    }),
+    env,
+    { waitUntil(p) { bgPromises2.push(p); } }
+  );
+  assert.equal(res2.status, 200);
+  await Promise.all(bgPromises2);
+});
