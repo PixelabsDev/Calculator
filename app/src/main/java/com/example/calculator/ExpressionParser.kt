@@ -177,8 +177,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
             throw CalculatorFormatException()
         }
 
-        val hint = node.log2Hint
-        if (hint != null && hint > MAX_CR_SAFE_BITS) {
+        val actualMsd = boundedIterMsd(node.cr, -ZERO_DETECT_BITS)
+        if (actualMsd != Int.MIN_VALUE && abs(actualMsd) > MAX_CR_SAFE_BITS) {
             throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
         }
 
@@ -443,11 +443,15 @@ class ExpressionParser(private val isRadMode: Boolean) {
         val exactProd = if (a.exactInt != null && b.exactInt != null) {
             keepCompactInt(a.exactInt.multiply(b.exactInt))
         } else null
-        val hint = if (a.log2Hint != null && b.log2Hint != null) {
+        var hint = if (a.log2Hint != null && b.log2Hint != null) {
             safeAddInt(a.log2Hint, b.log2Hint)
         } else null
-        if (hint != null && hint > MAX_CR_SAFE_BITS) {
-            throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+        if (hint != null && abs(hint) > MAX_CR_SAFE_BITS) {
+            val actualLog2 = (safeLog2Abs(a) + safeLog2Abs(b)).roundToInt()
+            if (abs(actualLog2) > MAX_CR_SAFE_BITS) {
+                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+            }
+            hint = actualLog2
         }
         if (hint != null) {
             trackMinExp10FromLog2(hint)
@@ -469,11 +473,15 @@ class ExpressionParser(private val isRadMode: Boolean) {
             val dr = dividend.exactInt.divideAndRemainder(divisor.exactInt)
             if (dr[1].signum() == 0) keepCompactInt(dr[0]) else null
         } else null
-        val hint = if (dividend.log2Hint != null && divisor.log2Hint != null) {
+        var hint = if (dividend.log2Hint != null && divisor.log2Hint != null) {
             safeSubInt(dividend.log2Hint, divisor.log2Hint)
         } else null
-        if (hint != null && hint > MAX_CR_SAFE_BITS) {
-            throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+        if (hint != null && abs(hint) > MAX_CR_SAFE_BITS) {
+            val actualLog2 = (safeLog2Abs(dividend) - safeLog2Abs(divisor)).roundToInt()
+            if (abs(actualLog2) > MAX_CR_SAFE_BITS) {
+                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+            }
+            hint = actualLog2
         }
         if (hint != null) {
             trackMinExp10FromLog2(hint)
@@ -586,12 +594,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
             mantissaStr = raw.substring(0, eIdx)
             val expStr = raw.substring(eIdx + 1)
             val parsedExp = expStr.toLongOrNull()
-            if (parsedExp == null) {
-                if (expStr.startsWith("-")) {
-                    return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
-                }
-                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
-            }
+                ?: throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
             explicitExp10 = parsedExp
         } else {
             mantissaStr = raw
@@ -621,11 +624,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
         }
 
         val totalExp10 = explicitExp10 - fracPart.length.toLong()
-        if (totalExp10 > MAX_SAFE_EXP10) {
+        if (abs(totalExp10) > MAX_SAFE_EXP10) {
             throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
-        }
-        if (totalExp10 < -MAX_SAFE_EXP10) {
-            return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
         }
 
         val bitLenMinusOne = (unscaled.bitLength() - 1).coerceAtLeast(0)
@@ -874,67 +874,75 @@ class ExpressionParser(private val isRadMode: Boolean) {
             }
             return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
         }
-        if (base.cr.compareTo(CR.ONE, -256) == 0) {
+        if (base.exactInt == BigInteger.ONE || base.cr === CR.ONE) {
             return RealNode(CR.ONE, BigInteger.ONE, 0, isKnownZero = false)
         }
 
-        val exactExp = exponent.exactInt ?: detectSmallExactInteger(exponent)
+        // Enforce Google-Calculator-aligned exponent threshold constructively without Double fallback
+        val expExactQuick = exponent.exactInt
+        if (expExactQuick != null) {
+            if (expExactQuick.abs() > BIG_MAX_POWER_EXPONENT) {
+                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+            }
+        } else {
+            val absExpCR = if (expSign < 0) exponent.cr.negate() else exponent.cr
+            if (absExpCR.compareTo(CR_MAX_POWER_EXPONENT, -32) > 0) {
+                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+            }
+        }
+
+        val baseLog2 = safeLog2Abs(base)
+        val exactExp = expExactQuick ?: detectSmallExactInteger(exponent)
         if (exactExp != null) {
             if (exactExp.signum() == 0) {
                 return RealNode(CR.ONE, BigInteger.ONE, 0, isKnownZero = false)
             }
-            val baseLog2 = safeLog2Abs(base)
-            if (exactExp.abs() > BIG_MAX_INT_POW) {
-                return if ((baseLog2 > 0.0 && exactExp.signum() > 0) || (baseLog2 < 0.0 && exactExp.signum() < 0)) {
-                    throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
-                } else {
-                    RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
-                }
+            if (exactExp.abs() > BIG_MAX_POWER_EXPONENT) {
+                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
             }
             val expInt = exactExp.toInt()
             val absExp = abs(expInt)
-            val estLog2 = absExp.toDouble() * baseLog2
-            if (expInt > 0 && estLog2 > MAX_CR_SAFE_BITS) {
-                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
-            }
-            if (expInt > 0 && estLog2 < -MAX_CR_SAFE_BITS) {
-                return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
-            }
-            if (expInt < 0 && estLog2 > MAX_CR_SAFE_BITS) {
-                return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
-            }
-            if (expInt < 0 && estLog2 < -MAX_CR_SAFE_BITS) {
+            val estLog2 = expInt.toDouble() * baseLog2
+            if (!estLog2.isFinite() || abs(estLog2) > MAX_CR_SAFE_BITS) {
                 throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
             }
 
-            val finalLog2Hint = ((expInt.toDouble() * baseLog2).coerceIn(
-                -MAX_CR_SAFE_BITS.toDouble(),
-                MAX_CR_SAFE_BITS.toDouble()
-            )).roundToInt()
+            val finalLog2Hint = estLog2.roundToInt()
             trackMinExp10FromLog2(finalLog2Hint)
 
-            val exactPowBigInt = if (base.exactInt != null && abs(finalLog2Hint) <= DIRECT_EXACT_INT_MAX_BITS) {
-                base.exactInt.pow(absExp)
-            } else null
-
-            val powCR = if (exactPowBigInt != null) {
-                CR.valueOf(exactPowBigInt)
-            } else {
-                crBinaryPow(base.cr, absExp)
+            if (base.exactInt != null && abs(finalLog2Hint) <= DIRECT_EXACT_INT_MAX_BITS) {
+                val exactPowBigInt = base.exactInt.pow(absExp)
+                if (exactPowBigInt.bitLength() - 1 > MAX_CR_SAFE_BITS) {
+                    throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+                }
+                val resultCR = if (expInt < 0) {
+                    ensureNonZeroDivisor(base)
+                    CR.valueOf(exactPowBigInt).inverse()
+                } else {
+                    CR.valueOf(exactPowBigInt)
+                }
+                val exactResultInt = if (expInt >= 0) keepCompactInt(exactPowBigInt) else null
+                return RealNode(
+                    cr = resultCR,
+                    exactInt = exactResultInt,
+                    log2Hint = if (expInt < 0) -(exactPowBigInt.bitLength() - 1) else (exactPowBigInt.bitLength() - 1),
+                    isKnownZero = false
+                )
             }
+
+            if (abs(estLog2) > MAX_TRANSCENDENTAL_POW_BITS) {
+                throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
+            }
+            val powCR = crBinaryPow(base.cr, absExp)
             val resultCR = if (expInt < 0) {
                 ensureNonZeroDivisor(base)
                 powCR.inverse()
             } else {
                 powCR
             }
-            val exactResultInt = if (expInt >= 0 && exactPowBigInt != null) {
-                keepCompactInt(exactPowBigInt)
-            } else null
-
             return RealNode(
                 cr = resultCR,
-                exactInt = exactResultInt,
+                exactInt = null,
                 log2Hint = finalLog2Hint,
                 isKnownZero = false
             )
@@ -945,23 +953,20 @@ class ExpressionParser(private val isRadMode: Boolean) {
             throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
         }
 
-        // High-precision CR square root fast-path for x^(±0.5)
-        if (exponent.cr.compareTo(CR_HALF, -256) == 0) {
+        // High-precision CR square root fast-path for exact x^(±0.5)
+        if (exponent.cr.compareTo(CR_HALF, -320) == 0) {
             return sqrtNode(base)
         }
-        if (exponent.cr.compareTo(CR_HALF.negate(), -256) == 0) {
+        if (exponent.cr.compareTo(CR_HALF.negate(), -320) == 0) {
             val s = sqrtNode(base)
             return RealNode(cr = s.cr.inverse(), log2Hint = s.log2Hint?.unaryMinus())
         }
 
-        // Estimate magnitude before calling ln * exp -> prevents precision overflow on 10^999999999
-        val expDouble = exponent.cr.toDouble()
-        val estLog2 = expDouble * safeLog2Abs(base)
-        if (estLog2 > MAX_CR_SAFE_BITS) {
+        // Constructively bounded bit estimate for non-integer exponents (never falls back to lossy Double)
+        val expBounded = boundedDoubleFromSmallCR(exponent.cr, expSign)
+        val estLog2 = expBounded * baseLog2
+        if (!estLog2.isFinite() || abs(estLog2) > MAX_TRANSCENDENTAL_POW_BITS || abs(estLog2) > MAX_CR_SAFE_BITS) {
             throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
-        }
-        if (estLog2 < -MAX_CR_SAFE_BITS) {
-            return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
         }
         val finalLog2Hint = estLog2.roundToInt()
         trackMinExp10FromLog2(finalLog2Hint)
@@ -987,8 +992,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
             return RealNode(CR.ONE, BigInteger.ONE, 0, isKnownZero = false)
         }
 
-        val hint = n.log2Hint
-        if (hint != null && hint > 14) {
+        val actualMsd = boundedIterMsd(n.cr, -40)
+        if (actualMsd != Int.MIN_VALUE && actualMsd > 14) {
             throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
         }
         if (n.cr.compareTo(CR_MAX_FACTORIAL, -20) > 0) {
@@ -1127,12 +1132,12 @@ class ExpressionParser(private val isRadMode: Boolean) {
 
     private fun detectSmallExactInteger(node: RealNode): BigInteger? {
         if (node.isKnownZero) return BigInteger.ZERO
-        val hint = node.log2Hint
-        if (hint != null && hint > COMPACT_EXACT_MAX_BITS) return null
+        val actualMsd = boundedIterMsd(node.cr, -32)
+        if (actualMsd == Int.MIN_VALUE || actualMsd > COMPACT_EXACT_MAX_BITS) return null
         val appr0 = node.cr.get_appr(0)
         if (appr0.bitLength() > COMPACT_EXACT_MAX_BITS) return null
         for (candidate in listOf(appr0.subtract(BigInteger.ONE), appr0, appr0.add(BigInteger.ONE))) {
-            if (node.cr.compareTo(CR.valueOf(candidate), -160) == 0) {
+            if (candidate.signum() != 0 && node.cr.compareTo(CR.valueOf(candidate), -ZERO_DETECT_BITS) == 0) {
                 return candidate
             }
         }
@@ -1142,24 +1147,44 @@ class ExpressionParser(private val isRadMode: Boolean) {
     private fun safeArgMsdForTrig(arg: RealNode): Int {
         val hint = arg.log2Hint
         if (hint != null && hint > MAX_TRIG_ARG_BITS + 2) {
-            return hint
+            val trueMsd = boundedIterMsd(arg.cr, -ZERO_DETECT_BITS)
+            return if (trueMsd == Int.MIN_VALUE) 0 else trueMsd
         }
         if (arg.isKnownZero) return Int.MIN_VALUE
         val msd = boundedIterMsd(arg.cr, -ZERO_DETECT_BITS)
         return if (msd == Int.MIN_VALUE) 0 else msd
     }
 
+    private fun exactBigIntLog2(value: BigInteger): Double {
+        val absVal = value.abs()
+        val bitLen = absVal.bitLength()
+        if (bitLen == 0) return -1000.0
+        val shift = (bitLen - 53).coerceAtLeast(0)
+        val mant = absVal.shiftRight(shift).toDouble()
+        return shift.toDouble() + ln(mant) / LN_2_DOUBLE
+    }
+
     private fun safeLog2Abs(node: RealNode): Double {
         if (node.isKnownZero) return -1000.0
-        val hint = node.log2Hint
-        if (hint != null && abs(hint) > 60) return hint.toDouble()
-        val d = abs(node.cr.toDouble())
-        if (d > 0.0 && d.isFinite()) {
-            return ln(d) / LN_2_DOUBLE
+        if (node.exactInt != null) {
+            return exactBigIntLog2(node.exactInt)
         }
         val msd = boundedIterMsd(node.cr, node.zeroSearchBit())
         if (msd == Int.MIN_VALUE) return -1000.0
-        return msd.toDouble()
+        val prec = msd - 52
+        val scaled = node.cr.get_appr(prec).abs()
+        if (scaled.signum() == 0) return msd.toDouble()
+        return prec.toDouble() + exactBigIntLog2(scaled)
+    }
+
+    private fun boundedDoubleFromSmallCR(cr: CR, sign: Int): Double {
+        val absCR = if (sign < 0) cr.negate() else cr
+        val scaled = absCR.get_appr(-64)
+        val bitLen = scaled.bitLength()
+        val shift = (bitLen - 53).coerceAtLeast(0)
+        val mant = scaled.shiftRight(shift).toDouble()
+        val mag = Math.scalb(mant, shift - 64)
+        return if (sign < 0) -mag else mag
     }
 
     private fun estimateLnLog2Hint(arg: RealNode): Int? {
@@ -1215,11 +1240,13 @@ class ExpressionParser(private val isRadMode: Boolean) {
 
         private const val ZERO_DETECT_BITS = 320
         private const val COMPACT_EXACT_MAX_BITS = 256
-        private const val DIRECT_EXACT_INT_MAX_BITS = 1_000_000
-        private const val DIRECT_POW10_LIMIT = 200_000
+        private const val MAX_POWER_EXPONENT = 99_999
+        private const val MAX_CR_SAFE_BITS = 350_000
+        private const val MAX_TRANSCENDENTAL_POW_BITS = 32_768
+        private const val DIRECT_EXACT_INT_MAX_BITS = MAX_CR_SAFE_BITS
+        private const val DIRECT_POW10_LIMIT = 100_000
         private const val MAX_FACTORIAL = 9999
-        private const val MAX_SAFE_EXP10 = 500_000L
-        private const val MAX_CR_SAFE_BITS = 4_000_000
+        private const val MAX_SAFE_EXP10 = 100_000L
         private const val MAX_TRIG_ARG_BITS = 128
         private const val MAX_RECURSION_DEPTH = 256
         private const val LOG2_10 = 3.321928094887362
@@ -1228,7 +1255,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         private val BIG_180 = BigInteger.valueOf(180)
         private val BIG_360 = BigInteger.valueOf(360)
         private val BIG_MAX_FACTORIAL = BigInteger.valueOf(MAX_FACTORIAL.toLong())
-        private val BIG_MAX_INT_POW = BigInteger.valueOf(999_999_999L)
+        private val BIG_MAX_POWER_EXPONENT = BigInteger.valueOf(MAX_POWER_EXPONENT.toLong())
 
         private val CR_TEN = CR.valueOf(10)
         private val CR_180 = CR.valueOf(180)
@@ -1239,6 +1266,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         private val CR_E = CR.ONE.exp()
         private val CR_LN10 = CR_TEN.ln()
         private val CR_MAX_FACTORIAL = CR.valueOf(MAX_FACTORIAL)
+        private val CR_MAX_POWER_EXPONENT = CR.valueOf(MAX_POWER_EXPONENT)
         private val CR_UNIT_CLAMP_EPS = CR.valueOf(BigInteger.TEN.pow(12)).inverse()
         private val CR_UNIT_CLAMP_MAX = CR.ONE.add(CR_UNIT_CLAMP_EPS)
         private val CR_UNIT_CLAMP_MIN = CR_NEG_ONE.subtract(CR_UNIT_CLAMP_EPS)

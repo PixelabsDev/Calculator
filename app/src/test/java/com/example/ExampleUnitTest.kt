@@ -312,4 +312,39 @@ class ExampleUnitTest {
             }.errorType
         )
     }
+
+    @Test
+    fun constructiveReals_enforcesExponentAndSafeBitLimitsWithoutLossyFallback() {
+        val parserRad = ExpressionParser(isRadMode = true)
+
+        // Exponents > 99,999 or exceeding MAX_CR_SAFE_BITS must immediately throw VALUE_TOO_LARGE
+        // rather than falling back to lossy Double estimates or outputting inaccurate cancellations
+        val overflowExpressions = listOf(
+            "10^100000",
+            "(10^100000+1)-10^100000",
+            "10^500000",
+            "(10^500000+1)-10^500000",
+            "2^100000",
+            "2^999999999",
+            "10^(-100000)",
+            "10^99999.5",
+            "(10^99999)^2",
+            "10^99999×10^99999",
+            "e^99999",
+            "(1+1e-20)^(10^400)"
+        )
+        for (expr in overflowExpressions) {
+            val ex = assertThrows("Expected VALUE_TOO_LARGE for $expr", CalculatorMathException::class.java) {
+                parserRad.evaluateBigDecimal(expr)
+            }
+            assertEquals("Wrong errorType for $expr", MathErrorType.VALUE_TOO_LARGE, ex.errorType)
+        }
+
+        // Exact post-cancellation values remain usable in chained powers, factorials, and multiplications
+        assertEquals(0, BigDecimal("32").compareTo(parserRad.evaluateBigDecimal("((10^99999+2)-10^99999)^5")))
+        assertEquals(0, BigDecimal("120").compareTo(parserRad.evaluateBigDecimal("((10^99999+5)-10^99999)!")))
+        assertEquals(0, BigDecimal("32").compareTo(parserRad.evaluateBigDecimal("2^((10^99999+5)-10^99999)")))
+        val negCancel = parserRad.evaluateBigDecimal("10^(-99999)×10^99999").round(MathContext.DECIMAL128)
+        assertEquals(0, BigDecimal.ONE.compareTo(negCancel))
+    }
 }

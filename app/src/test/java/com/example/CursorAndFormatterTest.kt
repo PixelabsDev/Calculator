@@ -1543,6 +1543,24 @@ class CursorAndFormatterTest {
             composeTestRule.waitForIdle()
             assertTrue(viewModel.inputState.value.startsWith("0.3333333333"))
             composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
+
+            // Power exceeding exponent / safe bit threshold cleanly shows "Value too large"
+            val expectedTooLarge = application.getString(R.string.error_value_too_large)
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.setInput("(10^100000+1)-10^100000")
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                viewModel.resultState.value == expectedTooLarge
+            }
+            assertEquals(expectedTooLarge, viewModel.resultState.value)
+
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                viewModel.errorResId.value == R.string.error_value_too_large
+            }
+            assertEquals(expectedTooLarge, viewModel.resultState.value)
         } finally {
             Locale.setDefault(prevLocale)
         }
