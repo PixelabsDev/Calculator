@@ -46,6 +46,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         private val FRESH_START_NON_DIGIT_KEYS = setOf(
             ".", "(", "( )", "π", "e", "sin", "cos", "tan", "ln", "log", "√"
         )
+
+        private const val MAX_FULL_DISPLAY_INTEGER_DIGITS = 30L
+        private const val TINY_SCIENTIFIC_EXP = -9L
     }
 
     private val prefs = application.getSharedPreferences("calculator_settings", Context.MODE_PRIVATE)
@@ -226,15 +229,15 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     }
 
                     // Avoid showing a preview if the input string is just a single number or constant
-                    val doubleVal = parseInput.toDoubleOrNull()
-                    val isSingleConstant = parseInput == "π" || parseInput == "e"
-                    if (doubleVal != null || isSingleConstant) {
+                    val isSingleNumber = ExpressionParser.isSingleNumericLiteral(parseInput)
+                    val isSingleConstant = parseInput == "π" || parseInput == "e" || parseInput == "E"
+                    if (isSingleNumber || isSingleConstant) {
                         setResultPreview("")
                         return@collect
                     }
 
                     val parser = ExpressionParser(isRad)
-                    val rawResult = parser.evaluate(parseInput)
+                    val rawResult = parser.evaluateBigDecimal(parseInput)
                     setResultPreview(formatResult(rawResult))
                 } catch (e: Throwable) {
                     if (e is ArithmeticException) {
@@ -439,10 +442,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
                 try {
                     val parser = ExpressionParser(_isRadMode.value)
-                    val rawResult = parser.evaluate(evalInput)
+                    val rawResult = parser.evaluateBigDecimal(evalInput)
                     val formattedResult = formatResult(rawResult)
 
-                    val isTrivial = current.toDoubleOrNull() != null || current == formattedResult
+                    val isTrivial = ExpressionParser.isSingleNumericLiteral(current) || current == formattedResult
                     if (!isTrivial) {
                         viewModelScope.launch {
                             try {
@@ -642,40 +645,64 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /**
-     * Formats calculation results with high mathematical precision.
-     * Prevents Long.MAX_VALUE saturation, floating-point noise, and awkward trailing zeros.
+     * Formats arbitrary-precision calculation results:
+     * - Full expanded decimal/integer output when the integer part fits within 30 digits
+     *   and magnitude is at least 1e-9 (e.g. 254.46^9 * 2 -> full digits).
+     * - Clean scientific notation with dynamic mantissa scaling when integers exceed 30 digits
+     *   (e.g., 9999! -> 2.846259681e+35655) or for tiny non-zero numbers (< 1e-9).
+     */
+    fun formatResult(value: BigDecimal): String {
+        if (value.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val clean = value.stripTrailingZeros()
+        val sciExp = clean.precision().toLong() - clean.scale().toLong() - 1L
+
+        if (sciExp >= MAX_FULL_DISPLAY_INTEGER_DIGITS || sciExp < TINY_SCIENTIFIC_EXP) {
+            return formatScientificBigDecimal(clean, sciExp)
+        }
+
+        val displayRounded = clean.round(MathContext.DECIMAL128).stripTrailingZeros()
+        if (displayRounded.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val postExp = displayRounded.precision().toLong() - displayRounded.scale().toLong() - 1L
+        if (postExp >= MAX_FULL_DISPLAY_INTEGER_DIGITS || postExp < TINY_SCIENTIFIC_EXP) {
+            return formatScientificBigDecimal(displayRounded, postExp)
+        }
+        return displayRounded.toPlainString()
+    }
+
+    private fun formatScientificBigDecimal(clean: BigDecimal, sciExp: Long): String {
+        val absExp = abs(sciExp)
+        val sigFigs = when {
+            absExp >= 100_000L -> 8
+            absExp >= 1_000L -> 10
+            else -> 12
+        }
+        val rounded = clean.round(MathContext(sigFigs, RoundingMode.HALF_UP)).stripTrailingZeros()
+        if (rounded.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val finalExp = rounded.precision().toLong() - rounded.scale().toLong() - 1L
+        val digits = rounded.unscaledValue().abs().toString()
+        val sign = if (rounded.signum() < 0) "-" else ""
+        val mantissa = if (digits.length == 1) {
+            digits
+        } else {
+            val frac = digits.substring(1).trimEnd('0')
+            if (frac.isEmpty()) digits.substring(0, 1) else "${digits[0]}.$frac"
+        }
+        val expSign = if (finalExp >= 0L) "+" else ""
+        return "$sign${mantissa}e$expSign$finalExp"
+    }
+
+    /**
+     * Backwards-compatible Double formatter delegating to arbitrary-precision display formatting
+     * after trimming IEEE-754 binary noise at 12 significant digits.
      */
     fun formatResult(value: Double): String {
         if (value.isNaN()) return getApplication<Application>().getString(R.string.error_undefined)
         if (value.isInfinite()) return getApplication<Application>().getString(R.string.error_value_too_large)
         if (abs(value) < 1e-15) return "0"
-
-        // Scientific notation for very large or very small non-zero numbers
-        if (abs(value) >= 1e12 || (abs(value) < 1e-4 && value != 0.0)) {
-            val sci = String.format(Locale.US, "%.8e", value)
-            val parts = sci.split("e")
-            val mantissa = parts[0].trimEnd('0').trimEnd('.')
-            val exp = parts[1].replace("+", "").toInt()
-            return "${mantissa}e$exp"
-        }
-
-        // Check closeness to a whole integer representation in safe range
-        if (abs(value) < 1e12) {
-            val rounded = Math.round(value)
-            if (abs(value - rounded.toDouble()) < 1e-11) {
-                return rounded.toString()
-            }
-        }
-
-        // Clean high-precision decimal representation
-        return try {
-            val bd = BigDecimal(value, MathContext(12, RoundingMode.HALF_UP))
-            val plain = bd.stripTrailingZeros().toPlainString()
-            plain
-        } catch (_: Exception) {
-            val formatted = String.format(Locale.US, "%.10f", value)
-            if (formatted.contains(".")) formatted.trimEnd('0').trimEnd('.') else formatted
-        }
+        return formatResult(BigDecimal(value, MathContext(12, RoundingMode.HALF_UP)))
     }
 }
 

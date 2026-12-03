@@ -98,8 +98,29 @@ object ExpressionFormatter {
     }
 
     /**
+     * Returns true when a digit run at [digitStart] is part of a scientific notation exponent
+     * (e.g., "2.84625968e+35655", "1e12", "1.5e-5"), where the exponent is preceded by a digit + [eE] (+ optional +/-).
+     */
+    private fun isScientificExponentStart(raw: CharSequence, digitStart: Int): Boolean {
+        if (digitStart >= 2 &&
+            (raw[digitStart - 1] == 'e' || raw[digitStart - 1] == 'E') &&
+            raw[digitStart - 2].isDigit()
+        ) {
+            return true
+        }
+        if (digitStart >= 3 &&
+            (raw[digitStart - 1] == '+' || raw[digitStart - 1] == '-') &&
+            (raw[digitStart - 2] == 'e' || raw[digitStart - 2] == 'E') &&
+            raw[digitStart - 3].isDigit()
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
      * Returns ascending raw character indices where thousands separator commas should be inserted.
-     * Skips fractional decimal runs and numbers with 3 or fewer digits.
+     * Skips fractional decimal runs, scientific notation exponents, and numbers with 3 or fewer digits.
      */
     fun findCommaInsertionPositions(raw: CharSequence): List<Int> {
         val len = raw.length
@@ -115,8 +136,9 @@ object ExpressionFormatter {
                 }
                 val runLen = runEnd - i
                 val isFractional = i > 0 && raw[i - 1] == '.'
+                val isExponent = isScientificExponentStart(raw, i)
 
-                if (!isFractional && runLen > 3) {
+                if (!isFractional && !isExponent && runLen > 3) {
                     for (k in i until runEnd) {
                         val remaining = runEnd - 1 - k
                         if (remaining > 0 && remaining % 3 == 0) {

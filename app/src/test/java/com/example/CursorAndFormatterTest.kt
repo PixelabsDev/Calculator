@@ -166,6 +166,14 @@ class CursorAndFormatterTest {
         assertEquals("Teilung durch 0 unmöglich", ExpressionFormatter.formatResultForDisplay("Teilung durch 0 unmöglich", Locale.GERMANY))
         assertEquals("शून्य से भाग संभव नहीं", ExpressionFormatter.formatResultForDisplay("शून्य से भाग संभव नहीं", Locale.forLanguageTag("hi")))
         assertEquals("1e12", ExpressionFormatter.formatResultForDisplay("1e12"))
+        assertEquals("2.84625968e+35655", ExpressionFormatter.formatResultForDisplay("2.84625968e+35655"))
+        assertEquals("1e12345", ExpressionFormatter.formatResultForDisplay("1e12345"))
+        assertEquals("1.23e-10000", ExpressionFormatter.formatResultForDisplay("1.23e-10000"))
+        assertEquals("e+10,000", ExpressionFormatter.formatResultForDisplay("e+10000"))
+        assertEquals(
+            "8,945,522,270,460,364,707,245.194422227927",
+            ExpressionFormatter.formatResultForDisplay("8945522270460364707245.194422227927")
+        )
     }
 
     @Test
@@ -1119,5 +1127,68 @@ class CursorAndFormatterTest {
         } finally {
             Locale.setDefault(prevLocale)
         }
+    }
+
+    @Test
+    fun arbitraryPrecision_fullDisplay_scientificReevaluation_and9999FactorialInViewModel() {
+        // 1. 254.46^9 × 2 renders full uncollapsed digits instead of early scientific notation
+        viewModel.setInput("254.46^9×2")
+        viewModel.handleKeyPress("=")
+        assertEquals("8945522270460364707245.194422227927", viewModel.inputState.value)
+        assertEquals(
+            "8,945,522,270,460,364,707,245.194422227927",
+            ExpressionFormatter.formatResultForDisplay(viewModel.inputState.value)
+        )
+
+        // 2. Scientific notation input/output re-evaluates cleanly (never 8.94552227 * e * 21)
+        viewModel.setInput("8.94552227e21")
+        viewModel.handleKeyPress("=")
+        assertEquals("8945522270000000000000", viewModel.inputState.value)
+        viewModel.handleKeyPress("+")
+        viewModel.handleKeyPress("1")
+        viewModel.handleKeyPress("=")
+        assertEquals("8945522270000000000001", viewModel.inputState.value)
+
+        // 3. Display bounds (~30 integer digits) and tiny (< 1e-9) thresholds
+        viewModel.setInput("10^29")
+        viewModel.handleKeyPress("=")
+        assertEquals("100000000000000000000000000000", viewModel.inputState.value)
+
+        viewModel.setInput("10^30")
+        viewModel.handleKeyPress("=")
+        assertEquals("1e+30", viewModel.inputState.value)
+
+        viewModel.setInput("1÷10^9")
+        viewModel.handleKeyPress("=")
+        assertEquals("0.000000001", viewModel.inputState.value)
+
+        viewModel.setInput("1÷10^10")
+        viewModel.handleKeyPress("=")
+        assertEquals("1e-10", viewModel.inputState.value)
+
+        // 4. 9999! evaluates to scientific notation, re-evaluates & chains cleanly, and 10000! shows error
+        viewModel.setInput("9999!")
+        viewModel.handleKeyPress("=")
+        val fact9999Display = viewModel.inputState.value
+        assertEquals("2.846259681e+35655", fact9999Display)
+        assertEquals(
+            "2.846259681e+35655",
+            ExpressionFormatter.formatResultForDisplay(fact9999Display)
+        )
+
+        // Re-pressing '=' on scientific notation preserves value rather than treating 'e' as Euler's number
+        viewModel.handleKeyPress("=")
+        assertEquals("2.846259681e+35655", viewModel.inputState.value)
+
+        // Chaining ÷ 9999 = evaluates cleanly to ~9998!
+        viewModel.handleKeyPress("÷")
+        "9999".forEach { viewModel.handleKeyPress(it.toString()) }
+        viewModel.handleKeyPress("=")
+        assertEquals("2.846544335e+35651", viewModel.inputState.value)
+
+        // 10000! exceeds cap -> standardized error message
+        viewModel.setInput("10000!")
+        viewModel.handleKeyPress("=")
+        assertEquals(application.getString(R.string.error_value_too_large), viewModel.resultState.value)
     }
 }
