@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.TextPaint
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +52,9 @@ import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import java.math.BigDecimal
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -166,6 +171,14 @@ class CursorAndFormatterTest {
         assertEquals("Teilung durch 0 unmöglich", ExpressionFormatter.formatResultForDisplay("Teilung durch 0 unmöglich", Locale.GERMANY))
         assertEquals("शून्य से भाग संभव नहीं", ExpressionFormatter.formatResultForDisplay("शून्य से भाग संभव नहीं", Locale.forLanguageTag("hi")))
         assertEquals("1e12", ExpressionFormatter.formatResultForDisplay("1e12"))
+        assertEquals("2.84625968e+35655", ExpressionFormatter.formatResultForDisplay("2.84625968e+35655"))
+        assertEquals("1e12345", ExpressionFormatter.formatResultForDisplay("1e12345"))
+        assertEquals("1.23e-10000", ExpressionFormatter.formatResultForDisplay("1.23e-10000"))
+        assertEquals("e+10,000", ExpressionFormatter.formatResultForDisplay("e+10000"))
+        assertEquals(
+            "8,945,522,270,460,364,707,245.194422227927",
+            ExpressionFormatter.formatResultForDisplay("8945522270460364707245.194422227927")
+        )
     }
 
     @Test
@@ -1116,6 +1129,366 @@ class CursorAndFormatterTest {
                 composeTestRule.onAllNodesWithText("Historique").fetchSemanticsNodes().isNotEmpty()
             }
             composeTestRule.onNodeWithText("Historique").assertIsDisplayed()
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun arbitraryPrecision_fullDisplay_scientificReevaluation_and9999FactorialInViewModel() {
+        // 1. 254.46^9 × 2 renders full uncollapsed digits instead of early scientific notation
+        viewModel.setInput("254.46^9×2")
+        viewModel.handleKeyPress("=")
+        assertEquals("8945522270460364707245.194422227927", viewModel.inputState.value)
+        assertEquals(
+            "8,945,522,270,460,364,707,245.194422227927",
+            ExpressionFormatter.formatResultForDisplay(viewModel.inputState.value)
+        )
+
+        // 2. Scientific notation input/output re-evaluates cleanly (never 8.94552227 * e * 21)
+        viewModel.setInput("8.94552227e21")
+        viewModel.handleKeyPress("=")
+        assertEquals("8945522270000000000000", viewModel.inputState.value)
+        viewModel.handleKeyPress("+")
+        viewModel.handleKeyPress("1")
+        viewModel.handleKeyPress("=")
+        assertEquals("8945522270000000000001", viewModel.inputState.value)
+
+        // 3. Display bounds (~30 integer digits) and tiny (< 1e-9) thresholds
+        viewModel.setInput("10^29")
+        viewModel.handleKeyPress("=")
+        assertEquals("100000000000000000000000000000", viewModel.inputState.value)
+
+        viewModel.setInput("10^30")
+        viewModel.handleKeyPress("=")
+        assertEquals("1e30", viewModel.inputState.value)
+
+        viewModel.setInput("1÷10^9")
+        viewModel.handleKeyPress("=")
+        assertEquals("0.000000001", viewModel.inputState.value)
+
+        viewModel.setInput("1÷10^10")
+        viewModel.handleKeyPress("=")
+        assertEquals("1e-10", viewModel.inputState.value)
+
+        // 4. 9999! evaluates to scientific notation, re-evaluates & chains cleanly, and 10000! shows error
+        viewModel.setInput("9999!")
+        viewModel.handleKeyPress("=")
+        val fact9999Display = viewModel.inputState.value
+        assertEquals("2.846259681e35655", fact9999Display)
+        assertEquals(
+            "2.846259681e35655",
+            ExpressionFormatter.formatResultForDisplay(fact9999Display)
+        )
+
+        // Re-pressing '=' on scientific notation preserves value rather than treating 'e' as Euler's number
+        viewModel.handleKeyPress("=")
+        assertEquals("2.846259681e35655", viewModel.inputState.value)
+
+        // Chaining ÷ 9999 = evaluates cleanly to ~9998!
+        viewModel.handleKeyPress("÷")
+        "9999".forEach { viewModel.handleKeyPress(it.toString()) }
+        viewModel.handleKeyPress("=")
+        assertEquals("2.846544335e35651", viewModel.inputState.value)
+
+        // 10000! exceeds cap -> standardized error message
+        viewModel.setInput("10000!")
+        viewModel.handleKeyPress("=")
+        assertEquals(application.getString(R.string.error_value_too_large), viewModel.resultState.value)
+    }
+
+    @Test
+    fun adaptiveWidthResultFitting_handles9Pow30Vs9Pow31AndDecimalTrimmingWithTextPaint() {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.SANS_SERIF
+            textSize = 49.5f // 18sp * 2.75 density
+        }
+
+        // Minimum readable floor checks
+        assertTrue(DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP.last() >= 18f)
+        assertTrue(DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP.last() >= 18f)
+        assertTrue(DisplayTypographyScaler.LANDSCAPE_RESULT_SIZES_SP.last() >= 18f)
+
+        val val9Pow30 = BigDecimal("42391158275216203514294433201")
+        val plain9Pow30 = "42,391,158,275,216,203,514,294,433,201"
+        val sci9Pow30 = "4.239115828e28"
+
+        val val9Pow31 = BigDecimal("381520424476945831628649898809")
+        val plain9Pow31 = "381,520,424,476,945,831,628,649,898,809"
+        val sci9Pow31 = "3.815204245e29"
+
+        val w30 = paint.measureText(plain9Pow30)
+        val w31 = paint.measureText(plain9Pow31)
+        assertTrue("Expected 39-char 9^31 ($w31) to exceed 38-char 9^30 ($w30)", w31 > w30)
+        val between30And31 = (w30 + w31) / 2f
+
+        // 1. Direct fitResultToWidth: 9^30 fits, 9^31 falls back to scientific
+        assertEquals(
+            plain9Pow30,
+            DisplayTypographyScaler.fitResultToWidth(
+                val9Pow30, plain9Pow30, sci9Pow30, paint, between30And31, Locale.US
+            )
+        )
+        assertEquals(
+            sci9Pow31,
+            DisplayTypographyScaler.fitResultToWidth(
+                val9Pow31, plain9Pow31, sci9Pow31, paint, between30And31, Locale.US
+            )
+        )
+
+        // 2. Decimal-heavy 254.46^9 * 2: integer part fits -> trims decimals to fit; narrow width -> scientific
+        val decimalVal = BigDecimal("8945522270460364707245.194422227926797312")
+        val decimalPlain = "8,945,522,270,460,364,707,245.194422227927"
+        val decimalSci = "8.945522271e21"
+        val intAndSixDecWidth = paint.measureText("8,945,522,270,460,364,707,245.194422")
+        val trimmedFormatted = DisplayTypographyScaler.fitResultToWidth(
+            decimalVal, decimalPlain, decimalSci, paint, intAndSixDecWidth, Locale.US
+        )
+        assertTrue("Expected trimmed decimal starting with int part, got $trimmedFormatted", trimmedFormatted.startsWith("8,945,522,270,460,364,707,245."))
+        assertTrue("Expected trimmed string to fit width ($intAndSixDecWidth), got ${paint.measureText(trimmedFormatted)}", paint.measureText(trimmedFormatted) <= intAndSixDecWidth)
+        assertTrue("Expected trimmed decimal shorter than full 12-decimal plain", trimmedFormatted.length < decimalPlain.length)
+
+        val tooNarrowForInt = paint.measureText("8,945,522,270,460,364,707")
+        assertEquals(
+            decimalSci,
+            DisplayTypographyScaler.fitResultToWidth(
+                decimalVal, decimalPlain, decimalSci, paint, tooNarrowForInt, Locale.US
+            )
+        )
+
+        // 3. ViewModel integration with reported display width
+        viewModel.updateDisplayFitConfig(
+            availableInputWidthPx = between30And31,
+            availablePreviewWidthPx = between30And31,
+            inputMinPaint = paint,
+            previewMinPaint = paint,
+            locale = Locale.US
+        )
+        viewModel.setInput("9^30")
+        composeTestRule.waitForIdle()
+        assertEquals("42391158275216203514294433201", viewModel.resultState.value)
+        viewModel.handleKeyPress("=")
+        assertEquals("42391158275216203514294433201", viewModel.inputState.value)
+
+        viewModel.setInput("9^31")
+        composeTestRule.waitForIdle()
+        assertEquals("3.815204245e29", viewModel.resultState.value)
+        viewModel.handleKeyPress("=")
+        assertEquals("3.815204245e29", viewModel.inputState.value)
+
+        // Chaining on width-adapted scientific notation remains accurate and fits width
+        viewModel.handleKeyPress("÷")
+        viewModel.handleKeyPress("9")
+        viewModel.handleKeyPress("=")
+        val chainedDisplay = ExpressionFormatter.formatResultForDisplay(viewModel.inputState.value, Locale.US)
+        assertTrue(paint.measureText(chainedDisplay) <= between30And31)
+        assertTrue(viewModel.inputState.value.startsWith("4239115827"))
+
+        // Narrow width forcing decimal trimming on 254.46^9×2 in ViewModel
+        viewModel.updateDisplayFitConfig(
+            availableInputWidthPx = intAndSixDecWidth,
+            availablePreviewWidthPx = intAndSixDecWidth,
+            inputMinPaint = paint,
+            previewMinPaint = paint,
+            locale = Locale.US
+        )
+        viewModel.setInput("254.46^9×2")
+        composeTestRule.waitForIdle()
+        val previewDisplay = ExpressionFormatter.formatResultForDisplay(viewModel.resultState.value, Locale.US)
+        assertTrue(previewDisplay.startsWith("8,945,522,270,460,364,707,245."))
+        assertTrue(paint.measureText(previewDisplay) <= intAndSixDecWidth)
+        viewModel.handleKeyPress("=")
+        val vmDecimalDisplay = ExpressionFormatter.formatResultForDisplay(viewModel.inputState.value, Locale.US)
+        assertTrue(vmDecimalDisplay.startsWith("8,945,522,270,460,364,707,245."))
+        assertTrue(paint.measureText(vmDecimalDisplay) <= intAndSixDecWidth)
+
+        // Tiny number (1e-9) on ultra-narrow width never truncates to "0" -> scientific fallback
+        val narrowForTiny = paint.measureText("1e-9") + 1f
+        assertEquals(
+            "1e-9",
+            DisplayTypographyScaler.fitResultToWidth(
+                BigDecimal("0.000000001"), "0.000000001", "1e-9", paint, narrowForTiny, Locale.US
+            )
+        )
+    }
+
+    @Test
+    fun composeUi_largeResultsMeasureWidthAndAdaptWithoutClipping() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        viewModel.setInput("9^31")
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        composeTestRule.waitForIdle()
+        val result9Pow31 = viewModel.inputState.value
+        assertTrue(result9Pow31.isNotEmpty())
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
+
+        viewModel.setInput("254.46^9×2")
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(viewModel.inputState.value.startsWith("8945522270460364707245"))
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun clipboardPasteSanitization_stripsWhitespaceZeroWidthNormalizesSymbolsAndEvaluatesCleanly() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val parser = ExpressionParser(isRadMode = false)
+
+            // 1. Zero-width characters, BOM, NBSP, newlines, spaces around ln(e)
+            val dirtyLnE = " \n\t\u00A0\u200B\uFEFFln(\u200Ce\u200D)\r\n "
+            assertEquals("ln(e)", ExpressionFormatter.normalizeLocalizedInput(dirtyLnE, Locale.US))
+            assertEquals("ln(e)", ExpressionFormatter.normalizeLocalizedInput("  LN(e) ", Locale.US))
+            assertEquals(
+                0,
+                BigDecimal.ONE.compareTo(parser.evaluateBigDecimal(dirtyLnE).round(java.math.MathContext.DECIMAL128))
+            )
+
+            // 2. 254.46^9×2 with ASCII *, embedded spaces, NBSP, and invisible chars
+            val dirtyLarge = "\uFEFF 254.46^9 * 2\u00A0\u200B\n"
+            assertEquals("254.46^9×2", ExpressionFormatter.normalizeLocalizedInput(dirtyLarge, Locale.US))
+            assertEquals(
+                0,
+                BigDecimal("8945522270460364707245.194422227926797312").compareTo(
+                    parser.evaluateBigDecimal(dirtyLarge)
+                )
+            )
+
+            // 3. Scientific notation multiplication & typographic dashes / division
+            val dirtySciMul = " 1e+35 * 2 \u200B"
+            assertEquals("1e+35×2", ExpressionFormatter.normalizeLocalizedInput(dirtySciMul, Locale.US))
+            assertEquals(0, BigDecimal("2e35").compareTo(parser.evaluateBigDecimal(dirtySciMul)))
+
+            val dirtyDashesDiv = " 10 − 3 – 1 — 1 / 1 "
+            assertEquals("10-3-1-1÷1", ExpressionFormatter.normalizeLocalizedInput(dirtyDashesDiv, Locale.US))
+            assertEquals(0, BigDecimal("5").compareTo(parser.evaluateBigDecimal(dirtyDashesDiv)))
+
+            // 4. Single scientific literal with whitespace/zero-width stays valid single number
+            val dirtySingleSci = " 8.94552227e+21\u200B\n "
+            val cleanedSci = ExpressionFormatter.normalizeLocalizedInput(dirtySingleSci, Locale.US)
+            assertEquals("8.94552227e+21", cleanedSci)
+            assertTrue(ExpressionParser.isSingleNumericLiteral(cleanedSci))
+            assertEquals(0, BigDecimal("8945522270000000000000").compareTo(parser.evaluateBigDecimal(dirtySingleSci)))
+
+            // 5. Canonical 3-decimal scientific float isn't mangled as grouping dot in de-DE
+            assertEquals(
+                "1.234e+5",
+                ExpressionFormatter.normalizeLocalizedInput(" 1.234e+5\u200B ", Locale.GERMANY)
+            )
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun clipboardPaste_evaluatesIdenticallyAndSavesCalculationsToHistoryOnEquals() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val dao = AppDatabase.getDatabase(application).historyDao()
+            runBlocking { dao.deleteAllHistory() }
+
+            composeTestRule.setContent {
+                MyApplicationTheme {
+                    CalculatorAppScreen(viewModel = viewModel)
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // 1. Pasted ln(e) with whitespace & zero-width chars updates ViewModel identically to keypad input & saves to History
+            viewModel.onInputFieldValueChange(
+                TextFieldValue("  \u200Bln(\u200Ce)\n ", TextRange(10))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("ln(e)", viewModel.inputState.value)
+            assertFalse(viewModel.isResultState.value)
+            assertEquals("1", viewModel.resultState.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("1", viewModel.inputState.value)
+            assertTrue(viewModel.isResultState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking { dao.getAllHistory().first().any { it.expression == "ln(e)" && it.result == "1" } }
+            }
+
+            // 2. Pasted 254.46^9×2 evaluates & saves to History without Format error
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue("\uFEFF 254.46^9 * 2 \u200B", TextRange(16))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("254.46^9×2", viewModel.inputState.value)
+            assertEquals(null, viewModel.errorResId.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertTrue(viewModel.inputState.value.startsWith("8945522270460364707245"))
+            assertEquals(null, viewModel.errorResId.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking {
+                    dao.getAllHistory().first().any {
+                        it.expression == "254.46^9×2" && it.result.startsWith("8945522270460364707245")
+                    }
+                }
+            }
+
+            // 3. Pasted 1e+35*2 evaluates to 2e35 & saves to History
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue(" 1e+35 * 2\n", TextRange(11))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("1e+35×2", viewModel.inputState.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("2e35", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking { dao.getAllHistory().first().any { it.expression == "1e+35×2" && it.result == "2e35" } }
+            }
+
+            // 4. Pasted single scientific number 8.94552227e+21 expands cleanly & saves to History
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue(" 8.94552227e+21\u200B ", TextRange(17))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("8.94552227e+21", viewModel.inputState.value)
+            assertEquals(null, viewModel.errorResId.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("8945522270000000000000", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking {
+                    dao.getAllHistory().first().any {
+                        it.expression == "8.94552227e+21" && it.result == "8945522270000000000000"
+                    }
+                }
+            }
+
+            // 5. Interior paste cursor remapping ("10 * 2|+5" -> "10×2|+5" at cursor 4) & History save
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue("10 * 2+5", TextRange(6))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("10×2+5", viewModel.inputState.value)
+            assertEquals(TextRange(4), viewModel.inputFieldState.value.selection)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("25", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking { dao.getAllHistory().first().any { it.expression == "10×2+5" && it.result == "25" } }
+            }
         } finally {
             Locale.setDefault(prevLocale)
         }

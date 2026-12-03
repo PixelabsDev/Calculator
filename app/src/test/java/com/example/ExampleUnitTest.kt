@@ -1,9 +1,17 @@
 package com.example
 
+import com.example.calculator.CalculatorFormatException
+import com.example.calculator.CalculatorMathException
 import com.example.calculator.ExpressionParser
+import com.example.calculator.MathErrorType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 import kotlin.math.PI
 import kotlin.math.E
 
@@ -82,6 +90,138 @@ class ExampleUnitTest {
         // asin out of range
         assertThrows(ArithmeticException::class.java) {
             parserDeg.evaluate("asin(2)")
+        }
+    }
+
+    @Test
+    fun tokenizer_distinguishesScientificExponentFromEulersConstant() {
+        val parser = ExpressionParser(isRadMode = false)
+
+        // Exact scientific notation literals (positive, implicit-positive, negative exponent)
+        assertEquals(0, BigDecimal("8945522270000000000000").compareTo(parser.evaluateBigDecimal("8.94552227e21")))
+        assertEquals(0, BigDecimal("8945522270000000000001").compareTo(parser.evaluateBigDecimal("8.94552227e21+1")))
+        assertEquals(0, BigDecimal("2.84625968e+35655").compareTo(parser.evaluateBigDecimal("2.84625968e+35655")))
+        assertEquals(0, BigDecimal("2.84625968e+35655").compareTo(parser.evaluateBigDecimal("2.84625968e35655")))
+        assertEquals(0, BigDecimal("0.00003").compareTo(parser.evaluateBigDecimal("1.5e-5×2")))
+        assertEquals(0, BigDecimal("20000000000").compareTo(parser.evaluateBigDecimal("2E+10")))
+
+        // Euler's constant when standalone or not immediately followed by [+-]?[0-9]+
+        assertEquals(E, parser.evaluate("e"), 1e-12)
+        assertEquals(E, parser.evaluate("E"), 1e-12)
+        assertEquals(2 * E, parser.evaluate("2e"), 1e-12)
+        assertEquals(2 * E * E, parser.evaluate("2e^2"), 1e-12)
+        assertEquals(E + 1.0, parser.evaluate("e+1"), 1e-12)
+        assertEquals(5.0 * E * 2.0, parser.evaluate("5.e2"), 1e-12)
+
+        assertTrue(ExpressionParser.isSingleNumericLiteral("8.94552227e21"))
+        assertTrue(ExpressionParser.isSingleNumericLiteral("2.846259681e+35655"))
+        assertTrue(ExpressionParser.isSingleNumericLiteral("2.846259681e35655"))
+        assertTrue(ExpressionParser.isSingleNumericLiteral("-1.5e-5"))
+        assertFalse(ExpressionParser.isSingleNumericLiteral("2e"))
+        assertFalse(ExpressionParser.isSingleNumericLiteral("e"))
+        assertFalse(ExpressionParser.isSingleNumericLiteral("5.e2"))
+        assertFalse(ExpressionParser.isSingleNumericLiteral("8.94552227e21+1"))
+    }
+
+    @Test
+    fun arbitraryPrecision_arithmeticAndPowersAndTranscendentals() {
+        val parserRad = ExpressionParser(isRadMode = true)
+
+        // Exact large decimal arithmetic without IEEE 754 drift
+        val exactLarge = parserRad.evaluateBigDecimal("254.46^9×2")
+        assertEquals(
+            0,
+            BigDecimal("8945522270460364707245.194422227926797312").compareTo(exactLarge)
+        )
+
+        // Large integer subtraction cancelling high-order digits
+        assertEquals(
+            0,
+            BigDecimal.ONE.compareTo(
+                parserRad.evaluateBigDecimal("1234567890123456789012345-1234567890123456789012344")
+            )
+        )
+
+        // Exact decimal addition & rational round-trip
+        assertEquals(0, BigDecimal("0.3").compareTo(parserRad.evaluateBigDecimal("0.1+0.2")))
+        val oneThirdTimesThree = parserRad.evaluateBigDecimal("(1÷3)×3").round(MathContext.DECIMAL128)
+        assertEquals(0, BigDecimal.ONE.compareTo(oneThirdTimesThree))
+
+        // Arbitrary-magnitude sqrt & log & fractional power beyond 1.79e308
+        assertEquals(0, BigDecimal("1e500").compareTo(parserRad.evaluateBigDecimal("√(1e1000)")))
+        assertEquals(0, BigDecimal("1000").compareTo(parserRad.evaluateBigDecimal("log(1e1000)").round(MathContext.DECIMAL128)))
+        val fracPow = parserRad.evaluateBigDecimal("10^400.5")
+        val fracExp = fracPow.precision().toLong() - fracPow.scale().toLong() - 1L
+        assertEquals(400L, fracExp)
+        val fracMant = fracPow.movePointLeft(400).toDouble()
+        assertEquals(3.162277660168, fracMant, 1e-9)
+
+        // Exact trig identities
+        assertEquals(0, BigDecimal.ZERO.compareTo(parserRad.evaluateBigDecimal("sin(π)")))
+        assertEquals(0, BigDecimal.ZERO.compareTo(parserRad.evaluateBigDecimal("cos(π÷2)")))
+        val tanHalfPi = assertThrows(CalculatorMathException::class.java) {
+            parserRad.evaluateBigDecimal("tan(π÷2)")
+        }
+        assertEquals(MathErrorType.UNDEFINED, tanHalfPi.errorType)
+
+        // Huge exponent overflow protection
+        val hugePow = assertThrows(CalculatorMathException::class.java) {
+            parserRad.evaluateBigDecimal("2^999999999")
+        }
+        assertEquals(MathErrorType.VALUE_TOO_LARGE, hugePow.errorType)
+    }
+
+    @Test
+    fun factorialEngine_supportsAllTiersUpTo9999() {
+        val parser = ExpressionParser(isRadMode = false)
+
+        // Tier 1 (0..20)
+        assertEquals(0, BigDecimal.ONE.compareTo(parser.evaluateBigDecimal("0!")))
+        assertEquals(0, BigDecimal("2432902008176640000").compareTo(parser.evaluateBigDecimal("20!")))
+
+        // Tier 2 (21..170 exact BigInteger)
+        assertEquals(0, BigDecimal("51090942171709440000").compareTo(parser.evaluateBigDecimal("21!")))
+        assertEquals(0, BigDecimal("15511210043330985984000000").compareTo(parser.evaluateBigDecimal("25!")))
+        val f170 = parser.evaluateBigDecimal("170!")
+        assertEquals(306L, f170.precision().toLong() - f170.scale().toLong() - 1L)
+
+        // Tier 3 (171..9999 via high-precision Stirling series)
+        val f171 = parser.evaluateBigDecimal("171!")
+        assertEquals(309L, f171.precision().toLong() - f171.scale().toLong() - 1L)
+        assertEquals(1.241018070218, f171.movePointLeft(309).toDouble(), 1e-10)
+
+        val f9999 = parser.evaluateBigDecimal("9999!")
+        val exp9999 = f9999.precision().toLong() - f9999.scale().toLong() - 1L
+        assertEquals(35655L, exp9999)
+        assertEquals("2.846259680917", f9999.round(MathContext(13, RoundingMode.HALF_UP)).movePointLeft(35655).toPlainString())
+
+        // Verify chaining 9999! ÷ 9999 recovers 9998!
+        val f9998FromDiv = parser.evaluateBigDecimal("9999!÷9999")
+        val f9998Direct = parser.evaluateBigDecimal("9998!")
+        val relErr = f9998FromDiv.subtract(f9998Direct).abs()
+            .divide(f9998Direct, MathContext.DECIMAL128)
+            .toDouble()
+        assertTrue("Expected < 1e-25 rel error, was $relErr", relErr < 1e-25)
+
+        // Upper limit and invalid domains
+        val tooLarge = assertThrows(CalculatorMathException::class.java) {
+            parser.evaluateBigDecimal("10000!")
+        }
+        assertEquals(MathErrorType.VALUE_TOO_LARGE, tooLarge.errorType)
+
+        val negFact = assertThrows(CalculatorMathException::class.java) {
+            parser.evaluateBigDecimal("(-5)!")
+        }
+        assertEquals(MathErrorType.UNDEFINED, negFact.errorType)
+
+        val negFracFact = assertThrows(CalculatorMathException::class.java) {
+            parser.evaluateBigDecimal("(-1.5)!")
+        }
+        assertEquals(MathErrorType.UNDEFINED, negFracFact.errorType)
+
+        // Malformed format errors still throw CalculatorFormatException
+        assertThrows(CalculatorFormatException::class.java) {
+            parser.evaluateBigDecimal("5e+")
         }
     }
 }

@@ -2,6 +2,7 @@ package com.example.calculator
 
 import android.app.Application
 import android.content.Context
+import android.text.TextPaint
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
@@ -46,6 +47,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         private val FRESH_START_NON_DIGIT_KEYS = setOf(
             ".", "(", "( )", "π", "e", "sin", "cos", "tan", "ln", "log", "√"
         )
+
+        private const val MAX_FULL_DISPLAY_INTEGER_DIGITS = 30L
+        private const val TINY_SCIENTIFIC_EXP = -9L
     }
 
     private val prefs = application.getSharedPreferences("calculator_settings", Context.MODE_PRIVATE)
@@ -178,6 +182,18 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _isScientificExpanded = MutableStateFlow(false)
     val isScientificExpanded: StateFlow<Boolean> = _isScientificExpanded.asStateFlow()
 
+    private data class DisplayFitSpec(
+        val availableInputWidthPx: Float,
+        val availablePreviewWidthPx: Float,
+        val inputMinPaint: TextPaint,
+        val previewMinPaint: TextPaint,
+        val locale: Locale
+    )
+
+    private var displayFitSpec: DisplayFitSpec? = null
+    private val _lastEvaluatedValue = MutableStateFlow<BigDecimal?>(null)
+    private val _lastPreviewValue = MutableStateFlow<BigDecimal?>(null)
+
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
@@ -213,6 +229,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 Pair(currentInput, isRad)
             }.collect { (currentInput, isRad) ->
                 if (currentInput.isEmpty()) {
+                    _lastPreviewValue.value = null
                     setResultPreview("")
                     return@collect
                 }
@@ -226,17 +243,20 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     }
 
                     // Avoid showing a preview if the input string is just a single number or constant
-                    val doubleVal = parseInput.toDoubleOrNull()
-                    val isSingleConstant = parseInput == "π" || parseInput == "e"
-                    if (doubleVal != null || isSingleConstant) {
+                    val isSingleNumber = ExpressionParser.isSingleNumericLiteral(parseInput)
+                    val isSingleConstant = parseInput == "π" || parseInput == "e" || parseInput == "E"
+                    if (isSingleNumber || isSingleConstant) {
+                        _lastPreviewValue.value = null
                         setResultPreview("")
                         return@collect
                     }
 
                     val parser = ExpressionParser(isRad)
-                    val rawResult = parser.evaluate(parseInput)
-                    setResultPreview(formatResult(rawResult))
+                    val rawResult = parser.evaluateBigDecimal(parseInput)
+                    _lastPreviewValue.value = rawResult
+                    setResultPreview(formatResultForTarget(rawResult, isPreview = true))
                 } catch (e: Throwable) {
+                    _lastPreviewValue.value = null
                     if (e is ArithmeticException) {
                         setErrorPreview(e)
                     } else {
@@ -262,6 +282,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         _inputState.value = newText
         _isResultState.value = evaluated
         _isCursorVisible.value = !evaluated
+        if (!evaluated) {
+            _lastEvaluatedValue.value = null
+        }
     }
 
     /**
@@ -305,9 +328,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
-        // Physical keyboard / paste edits: normalize operators and localized decimal/grouping separators
-        val cleaned = ExpressionFormatter.normalizeLocalizedInput(newValue.text)
-        val cursor = newValue.selection.end.coerceIn(0, cleaned.length)
+        // Physical keyboard / paste edits: sanitize whitespace/invisible chars and normalize symbols
+        val rawText = newValue.text
+        val rawCursor = newValue.selection.end.coerceIn(0, rawText.length)
+        val cleaned = ExpressionFormatter.normalizeLocalizedInput(rawText)
+        val cursor = if (rawCursor == rawText.length) {
+            cleaned.length
+        } else {
+            ExpressionFormatter.normalizeLocalizedInput(rawText.substring(0, rawCursor))
+                .length
+                .coerceIn(0, cleaned.length)
+        }
         updateInputField(cleaned, cursor)
     }
 
@@ -393,6 +424,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
         when (key) {
             "AC" -> {
+                _lastPreviewValue.value = null
                 updateInputField("", 0)
                 setResultPreview("")
                 return
@@ -439,10 +471,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
                 try {
                     val parser = ExpressionParser(_isRadMode.value)
-                    val rawResult = parser.evaluate(evalInput)
-                    val formattedResult = formatResult(rawResult)
+                    val rawResult = parser.evaluateBigDecimal(evalInput)
+                    val formattedResult = formatResultForTarget(rawResult, isPreview = false)
 
-                    val isTrivial = current.toDoubleOrNull() != null || current == formattedResult
+                    val isTrivial = current == formattedResult ||
+                        (!current.contains('e', ignoreCase = true) && ExpressionParser.isSingleNumericLiteral(current))
                     if (!isTrivial) {
                         viewModelScope.launch {
                             try {
@@ -458,9 +491,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                         }
                     }
 
+                    _lastEvaluatedValue.value = rawResult
+                    _lastPreviewValue.value = null
                     updateInputField(formattedResult, formattedResult.length, evaluated = true)
                     setResultPreview("")
                 } catch (e: Throwable) {
+                    _lastEvaluatedValue.value = null
                     _isResultState.value = false
                     _isCursorVisible.value = true
                     setErrorPreview(e)
@@ -642,40 +678,193 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /**
-     * Formats calculation results with high mathematical precision.
-     * Prevents Long.MAX_VALUE saturation, floating-point noise, and awkward trailing zeros.
+     * Updates active width/font measurement constraints from the display UI and re-fits
+     * any displayed result or live preview cleanly when screen size, orientation, or font scale changes.
+     */
+    fun updateDisplayFitConfig(
+        availableInputWidthPx: Float,
+        availablePreviewWidthPx: Float,
+        inputMinPaint: TextPaint,
+        previewMinPaint: TextPaint,
+        locale: Locale = Locale.getDefault()
+    ) {
+        val current = displayFitSpec
+        if (current != null &&
+            current.availableInputWidthPx == availableInputWidthPx &&
+            current.availablePreviewWidthPx == availablePreviewWidthPx &&
+            current.inputMinPaint.textSize == inputMinPaint.textSize &&
+            current.previewMinPaint.textSize == previewMinPaint.textSize &&
+            current.inputMinPaint.letterSpacing == inputMinPaint.letterSpacing &&
+            current.previewMinPaint.letterSpacing == previewMinPaint.letterSpacing &&
+            current.locale == locale
+        ) {
+            return
+        }
+
+        displayFitSpec = DisplayFitSpec(
+            availableInputWidthPx = availableInputWidthPx,
+            availablePreviewWidthPx = availablePreviewWidthPx,
+            inputMinPaint = TextPaint(inputMinPaint),
+            previewMinPaint = TextPaint(previewMinPaint),
+            locale = locale
+        )
+
+        val previewVal = _lastPreviewValue.value
+        if (previewVal != null && _errorResId.value == null) {
+            val fittedPreview = formatResultForTarget(previewVal, isPreview = true)
+            if (fittedPreview != _resultState.value) {
+                _resultState.value = fittedPreview
+            }
+        }
+
+        val evalVal = _lastEvaluatedValue.value
+        if (_isResultState.value && evalVal != null) {
+            val fittedEval = formatResultForTarget(evalVal, isPreview = false)
+            if (fittedEval != _inputFieldState.value.text) {
+                updateInputField(fittedEval, fittedEval.length, evaluated = true)
+            }
+        }
+    }
+
+    /**
+     * Performs synchronous subpixel verification using UI TextMeasurer lambdas without retaining
+     * any UI/Compose references inside the ViewModel.
+     */
+    fun ensureResultFitsWidth(
+        availableInputWidthPx: Float,
+        availablePreviewWidthPx: Float,
+        locale: Locale,
+        measureInputWidthPx: (String) -> Float,
+        measurePreviewWidthPx: (String) -> Float
+    ) {
+        val evalVal = _lastEvaluatedValue.value
+        if (_isResultState.value && evalVal != null && availableInputWidthPx > 0f) {
+            val fittedEval = formatResultWithMeasurer(
+                value = evalVal,
+                availableWidthPx = availableInputWidthPx,
+                locale = locale,
+                measureDisplayWidthPx = measureInputWidthPx
+            )
+            if (fittedEval != _inputFieldState.value.text) {
+                updateInputField(fittedEval, fittedEval.length, evaluated = true)
+            }
+        }
+
+        val previewVal = _lastPreviewValue.value
+        if (previewVal != null && _errorResId.value == null && availablePreviewWidthPx > 0f) {
+            val fittedPreview = formatResultWithMeasurer(
+                value = previewVal,
+                availableWidthPx = availablePreviewWidthPx,
+                locale = locale,
+                measureDisplayWidthPx = measurePreviewWidthPx
+            )
+            if (fittedPreview != _resultState.value) {
+                _resultState.value = fittedPreview
+            }
+        }
+    }
+
+    private fun formatResultForTarget(value: BigDecimal, isPreview: Boolean): String {
+        val spec = displayFitSpec ?: return formatResult(value)
+        val widthPx = if (isPreview) spec.availablePreviewWidthPx else spec.availableInputWidthPx
+        val paint = if (isPreview) spec.previewMinPaint else spec.inputMinPaint
+        if (widthPx <= 0f) return formatResult(value)
+        return formatResultWithMeasurer(
+            value = value,
+            availableWidthPx = widthPx,
+            locale = spec.locale,
+            measureDisplayWidthPx = { formattedDisplay -> paint.measureText(formattedDisplay) }
+        )
+    }
+
+    private fun formatResultWithMeasurer(
+        value: BigDecimal,
+        availableWidthPx: Float,
+        locale: Locale,
+        measureDisplayWidthPx: (String) -> Float
+    ): String {
+        if (value.compareTo(BigDecimal.ZERO) == 0) return "0"
+        val clean = value.stripTrailingZeros()
+        val sciExp = clean.precision().toLong() - clean.scale().toLong() - 1L
+        val plainCandidate = formatResult(clean)
+        return DisplayTypographyScaler.fitCanonicalResultToWidth(
+            value = clean,
+            plainCanonical = plainCandidate,
+            availableWidthPx = availableWidthPx,
+            locale = locale,
+            scientificProvider = { sigFigs -> formatScientificBigDecimal(clean, sigFigs) },
+            measureDisplayWidthPx = measureDisplayWidthPx
+        )
+    }
+
+    /**
+     * Formats arbitrary-precision calculation results:
+     * - Full expanded decimal/integer output when the integer part fits within 30 digits
+     *   and magnitude is at least 1e-9 (e.g. 254.46^9 * 2 -> full digits).
+     * - Clean scientific notation with dynamic mantissa scaling when integers exceed 30 digits
+     *   (e.g., 9999! -> 2.846259681e35655) or for tiny non-zero numbers (< 1e-9).
+     */
+    fun formatResult(value: BigDecimal): String {
+        if (value.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val clean = value.stripTrailingZeros()
+        val sciExp = clean.precision().toLong() - clean.scale().toLong() - 1L
+
+        if (sciExp >= MAX_FULL_DISPLAY_INTEGER_DIGITS || sciExp < TINY_SCIENTIFIC_EXP) {
+            return formatScientificBigDecimal(clean, sciExp)
+        }
+
+        val displayRounded = clean.round(MathContext.DECIMAL128).stripTrailingZeros()
+        if (displayRounded.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val postExp = displayRounded.precision().toLong() - displayRounded.scale().toLong() - 1L
+        if (postExp >= MAX_FULL_DISPLAY_INTEGER_DIGITS || postExp < TINY_SCIENTIFIC_EXP) {
+            return formatScientificBigDecimal(displayRounded, postExp)
+        }
+        return displayRounded.toPlainString()
+    }
+
+    private fun formatScientificBigDecimal(
+        clean: BigDecimal,
+        sciExp: Long,
+        maxSigFigs: Int? = null
+    ): String {
+        val absExp = abs(sciExp)
+        val defaultSigFigs = when {
+            absExp >= 100_000L -> 8
+            absExp >= 1_000L -> 10
+            else -> 12
+        }
+        val sigFigs = maxSigFigs?.coerceIn(2, defaultSigFigs) ?: defaultSigFigs
+        val rounded = clean.round(MathContext(sigFigs, RoundingMode.HALF_UP)).stripTrailingZeros()
+        if (rounded.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val finalExp = rounded.precision().toLong() - rounded.scale().toLong() - 1L
+        val digits = rounded.unscaledValue().abs().toString()
+        val sign = if (rounded.signum() < 0) "-" else ""
+        val mantissa = if (digits.length == 1) {
+            digits
+        } else {
+            val frac = digits.substring(1).trimEnd('0')
+            if (frac.isEmpty()) digits.substring(0, 1) else "${digits[0]}.$frac"
+        }
+        return "$sign${mantissa}e$finalExp"
+    }
+
+    private fun formatScientificBigDecimal(clean: BigDecimal, maxSigFigs: Int): String {
+        val sciExp = clean.precision().toLong() - clean.scale().toLong() - 1L
+        return formatScientificBigDecimal(clean, sciExp, maxSigFigs)
+    }
+
+    /**
+     * Backwards-compatible Double formatter delegating to arbitrary-precision display formatting
+     * after trimming IEEE-754 binary noise at 12 significant digits.
      */
     fun formatResult(value: Double): String {
         if (value.isNaN()) return getApplication<Application>().getString(R.string.error_undefined)
         if (value.isInfinite()) return getApplication<Application>().getString(R.string.error_value_too_large)
         if (abs(value) < 1e-15) return "0"
-
-        // Scientific notation for very large or very small non-zero numbers
-        if (abs(value) >= 1e12 || (abs(value) < 1e-4 && value != 0.0)) {
-            val sci = String.format(Locale.US, "%.8e", value)
-            val parts = sci.split("e")
-            val mantissa = parts[0].trimEnd('0').trimEnd('.')
-            val exp = parts[1].replace("+", "").toInt()
-            return "${mantissa}e$exp"
-        }
-
-        // Check closeness to a whole integer representation in safe range
-        if (abs(value) < 1e12) {
-            val rounded = Math.round(value)
-            if (abs(value - rounded.toDouble()) < 1e-11) {
-                return rounded.toString()
-            }
-        }
-
-        // Clean high-precision decimal representation
-        return try {
-            val bd = BigDecimal(value, MathContext(12, RoundingMode.HALF_UP))
-            val plain = bd.stripTrailingZeros().toPlainString()
-            plain
-        } catch (_: Exception) {
-            val formatted = String.format(Locale.US, "%.10f", value)
-            if (formatted.contains(".")) formatted.trimEnd('0').trimEnd('.') else formatted
-        }
+        return formatResult(BigDecimal(value, MathContext(12, RoundingMode.HALF_UP)))
     }
 }
 

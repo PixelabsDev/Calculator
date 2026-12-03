@@ -1,11 +1,14 @@
 package com.example.calculator
 
+import android.text.TextPaint
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
@@ -16,7 +19,21 @@ import java.util.Locale
  */
 object ExpressionFormatter {
 
-    private val DOT_THREE_DIGIT_GROUPING_REGEX = Regex("""\.(\d{3})(?!\d)""")
+    private val DOT_THREE_DIGIT_GROUPING_REGEX = Regex("""\.(\d{3})(?![\deE])""")
+    private val FUNCTION_NAME_CASE_REGEX = Regex(
+        """(asin|acos|atan|sqrt|sin|cos|tan|log|ln)\(""",
+        RegexOption.IGNORE_CASE
+    )
+    private val INVISIBLE_CLIPBOARD_CHARS = setOf(
+        '\u200B', // Zero-width space
+        '\u200C', // Zero-width non-joiner
+        '\u200D', // Zero-width joiner
+        '\uFEFF', // BOM / Zero-width no-break space
+        '\u2060', // Word joiner
+        '\u200E', // Left-to-right mark
+        '\u200F', // Right-to-left mark
+        '\u00AD'  // Soft hyphen
+    )
 
     data class FormattedMapping(
         val formattedText: String,
@@ -30,21 +47,45 @@ object ExpressionFormatter {
     }
 
     /**
+     * Strips leading, trailing, and embedded whitespace, newlines, non-breaking spaces, and
+     * zero-width/invisible characters while normalizing Unicode dashes and math operators.
+     */
+    fun sanitizeInputText(raw: String, useDisplayOperators: Boolean = true): String {
+        if (raw.isEmpty()) return raw
+        val out = StringBuilder(raw.length)
+        for (i in 0 until raw.length) {
+            val ch = raw[i]
+            if (ch.isWhitespace() || ch == '\u00A0' || ch == '\u202F' || ch in INVISIBLE_CLIPBOARD_CHARS) {
+                continue
+            }
+            val normalizedChar = when (ch) {
+                '−', '–', '—', '﹣', '－' -> '-'
+                '*', '⋅', '∙', '✕', '✖' -> if (useDisplayOperators) '×' else '*'
+                '/', '∕', '⁄' -> if (useDisplayOperators) '÷' else '/'
+                '×' -> if (useDisplayOperators) '×' else '*'
+                '÷' -> if (useDisplayOperators) '÷' else '/'
+                else -> ch
+            }
+            out.append(normalizedChar)
+        }
+        val compact = out.toString()
+        return FUNCTION_NAME_CASE_REGEX.replace(compact) { match ->
+            match.value.lowercase(Locale.ROOT)
+        }
+    }
+
+    /**
      * Normalizes localized clipboard/keyboard input into canonical arithmetic syntax using '.'
-     * as the decimal separator and strips locale grouping separators safely.
+     * as the decimal separator and strips whitespace, invisible characters, and locale grouping safely.
      */
     fun normalizeLocalizedInput(raw: String, locale: Locale = Locale.getDefault()): String {
         val (decimalSep, groupingSep) = localeSeparators(locale)
-        var cleaned = raw
-            .replace("\u202F", "")
-            .replace("\u00A0", "")
-            .replace("*", "×")
-            .replace("/", "÷")
+        var cleaned = sanitizeInputText(raw, useDisplayOperators = true)
 
         if (decimalSep == ',') {
             // In locales like de-DE/es-ES where decimal is ',' and grouping is '.',
             // strip '.' only when followed by an exact 3-digit grouping run so canonical
-            // 1- or 2-digit decimals (e.g. "2.5", "2.55") remain untouched.
+            // 1- or 2-digit decimals (e.g. "2.5", "2.55") and scientific floats remain untouched.
             if (groupingSep == '.') {
                 cleaned = cleaned.replace(DOT_THREE_DIGIT_GROUPING_REGEX, "$1")
             } else if (groupingSep != ',' && !groupingSep.isWhitespace()) {
@@ -68,10 +109,7 @@ object ExpressionFormatter {
      */
     fun normalizeForEvaluation(expression: String, locale: Locale = Locale.getDefault()): String {
         val (decimalSep, groupingSep) = localeSeparators(locale)
-        var normalized = expression
-            .replace("\u202F", "")
-            .replace("\u00A0", "")
-            .replace(" ", "")
+        var normalized = sanitizeInputText(expression, useDisplayOperators = false)
 
         if (decimalSep == ',') {
             if (groupingSep == '.' && normalized.contains(',')) {
@@ -90,16 +128,35 @@ object ExpressionFormatter {
         }
 
         return normalized
-            .replace("×", "*")
-            .replace("÷", "/")
             .replace("sin⁻¹", "asin")
             .replace("cos⁻¹", "acos")
             .replace("tan⁻¹", "atan")
     }
 
     /**
+     * Returns true when a digit run at [digitStart] is part of a scientific notation exponent
+     * (e.g., "2.84625968e+35655", "1e12", "1.5e-5"), where the exponent is preceded by a digit + [eE] (+ optional +/-).
+     */
+    private fun isScientificExponentStart(raw: CharSequence, digitStart: Int): Boolean {
+        if (digitStart >= 2 &&
+            (raw[digitStart - 1] == 'e' || raw[digitStart - 1] == 'E') &&
+            raw[digitStart - 2].isDigit()
+        ) {
+            return true
+        }
+        if (digitStart >= 3 &&
+            (raw[digitStart - 1] == '+' || raw[digitStart - 1] == '-') &&
+            (raw[digitStart - 2] == 'e' || raw[digitStart - 2] == 'E') &&
+            raw[digitStart - 3].isDigit()
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
      * Returns ascending raw character indices where thousands separator commas should be inserted.
-     * Skips fractional decimal runs and numbers with 3 or fewer digits.
+     * Skips fractional decimal runs, scientific notation exponents, and numbers with 3 or fewer digits.
      */
     fun findCommaInsertionPositions(raw: CharSequence): List<Int> {
         val len = raw.length
@@ -115,8 +172,9 @@ object ExpressionFormatter {
                 }
                 val runLen = runEnd - i
                 val isFractional = i > 0 && raw[i - 1] == '.'
+                val isExponent = isScientificExponentStart(raw, i)
 
-                if (!isFractional && runLen > 3) {
+                if (!isFractional && !isExponent && runLen > 3) {
                     for (k in i until runEnd) {
                         val remaining = runEnd - 1 - k
                         if (remaining > 0 && remaining % 3 == 0) {
@@ -192,10 +250,14 @@ object ExpressionFormatter {
  */
 object DisplayTypographyScaler {
     val PORTRAIT_INPUT_SIZES_SP = floatArrayOf(56f, 44f, 36f, 28f)
+    val PORTRAIT_RESULT_SIZES_SP = floatArrayOf(56f, 44f, 36f, 28f, 22f, 18f)
     val PORTRAIT_PREVIEW_SIZES_SP = floatArrayOf(32f, 26f, 22f, 18f)
 
     val LANDSCAPE_INPUT_SIZES_SP = floatArrayOf(34f, 28f, 23f, 18f)
+    val LANDSCAPE_RESULT_SIZES_SP = floatArrayOf(34f, 28f, 23f, 18f)
     val LANDSCAPE_PREVIEW_SIZES_SP = floatArrayOf(22f, 18f, 15f, 13f)
+
+    private val SCIENTIFIC_SIG_FIG_TIERS = intArrayOf(10, 8, 6, 4)
 
     /**
      * Picks the largest size in [tiersSp] (descending) whose measured single-line pixel width
@@ -214,6 +276,155 @@ object DisplayTypographyScaler {
             }
         }
         return tiersSp.last()
+    }
+
+    /**
+     * Measures [plainFormatted] with [paint] (configured at the minimum readable font size)
+     * against [availableWidthPx]. If the full plain number fits, returns it; for decimal numbers
+     * whose integer part fits, trims trailing decimal places via binary search; otherwise falls
+     * back to [scientificFormatted] so no digit is ever clipped or forces horizontal scrolling.
+     */
+    fun fitResultToWidth(
+        value: BigDecimal,
+        plainFormatted: String,
+        scientificFormatted: String,
+        paint: TextPaint,
+        availableWidthPx: Float,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (availableWidthPx <= 0f) return plainFormatted
+        if (paint.measureText(plainFormatted) <= availableWidthPx) {
+            return plainFormatted
+        }
+
+        val decimalSep = ExpressionFormatter.localeSeparators(locale).first
+        val decIdx = when {
+            plainFormatted.indexOf(decimalSep) >= 0 -> plainFormatted.indexOf(decimalSep)
+            plainFormatted.indexOf('.') >= 0 -> plainFormatted.indexOf('.')
+            else -> -1
+        }
+        if (decIdx < 0) {
+            return scientificFormatted
+        }
+
+        val intPartFormatted = plainFormatted.substring(0, decIdx)
+        if (paint.measureText(intPartFormatted) > availableWidthPx) {
+            return scientificFormatted
+        }
+
+        val trimmedCanonical = trimDecimalToFitWidth(
+            value = value,
+            maxFracDigits = (plainFormatted.length - decIdx - 1).coerceAtLeast(1),
+            availableWidthPx = availableWidthPx,
+            locale = locale,
+            measureDisplayWidthPx = { displayCandidate -> paint.measureText(displayCandidate) }
+        )
+        return if (trimmedCanonical != null) {
+            ExpressionFormatter.formatForDisplay(trimmedCanonical, locale)
+        } else {
+            scientificFormatted
+        }
+    }
+
+    /**
+     * Width-adaptive formatter returning a canonical (dot-decimal, ungrouped) result string
+     * verified by measuring its locale-formatted representation via [measureDisplayWidthPx].
+     */
+    fun fitCanonicalResultToWidth(
+        value: BigDecimal,
+        plainCanonical: String,
+        availableWidthPx: Float,
+        locale: Locale = Locale.getDefault(),
+        scientificProvider: (sigFigs: Int) -> String,
+        measureDisplayWidthPx: (String) -> Float
+    ): String {
+        if (availableWidthPx <= 0f) return plainCanonical
+
+        val clean = value.stripTrailingZeros()
+        if (clean.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val sciExp = clean.precision().toLong() - clean.scale().toLong() - 1L
+        fun fittingScientific(): String {
+            for (sigFigs in SCIENTIFIC_SIG_FIG_TIERS) {
+                val candidate = scientificProvider(sigFigs)
+                val candidateDisplay = ExpressionFormatter.formatForDisplay(candidate, locale)
+                if (measureDisplayWidthPx(candidateDisplay) <= availableWidthPx) {
+                    return candidate
+                }
+            }
+            return scientificProvider(SCIENTIFIC_SIG_FIG_TIERS.last())
+        }
+
+        if (sciExp >= 30L || sciExp < -9L) {
+            return fittingScientific()
+        }
+
+        val plainDisplay = ExpressionFormatter.formatForDisplay(plainCanonical, locale)
+        if (measureDisplayWidthPx(plainDisplay) <= availableWidthPx) {
+            return plainCanonical
+        }
+
+        val dotIdx = plainCanonical.indexOf('.')
+        if (dotIdx < 0) {
+            return fittingScientific()
+        }
+
+        val intPartDisplay = ExpressionFormatter.formatForDisplay(plainCanonical.substring(0, dotIdx), locale)
+        if (measureDisplayWidthPx(intPartDisplay) > availableWidthPx) {
+            return fittingScientific()
+        }
+
+        val maxFracDigits = (plainCanonical.length - dotIdx - 1).coerceAtLeast(1)
+        return trimDecimalToFitWidth(
+            value = clean,
+            maxFracDigits = maxFracDigits,
+            availableWidthPx = availableWidthPx,
+            locale = locale,
+            measureDisplayWidthPx = measureDisplayWidthPx
+        ) ?: fittingScientific()
+    }
+
+    private fun trimDecimalToFitWidth(
+        value: BigDecimal,
+        maxFracDigits: Int,
+        availableWidthPx: Float,
+        locale: Locale,
+        measureDisplayWidthPx: (String) -> Float
+    ): String? {
+        val clean = value.stripTrailingZeros()
+        if (clean.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val isMagnitudeLessThanOne = clean.abs() < BigDecimal.ONE
+        var low = 0
+        var high = (maxFracDigits - 1).coerceAtLeast(0)
+        var bestCanonical: String? = null
+
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val rounded = clean.setScale(mid, RoundingMode.HALF_UP).stripTrailingZeros()
+            if (rounded.compareTo(BigDecimal.ZERO) == 0 && isMagnitudeLessThanOne) {
+                low = mid + 1
+                continue
+            }
+            val postExp = rounded.precision().toLong() - rounded.scale().toLong() - 1L
+            if (postExp >= 30L) {
+                high = mid - 1
+                continue
+            }
+            val candCanonical = if (rounded.compareTo(BigDecimal.ZERO) == 0) "0" else rounded.toPlainString()
+            val candDisplay = ExpressionFormatter.formatForDisplay(candCanonical, locale)
+            if (measureDisplayWidthPx(candDisplay) <= availableWidthPx) {
+                bestCanonical = candCanonical
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+
+        if (bestCanonical != null && !(isMagnitudeLessThanOne && !bestCanonical.contains('.'))) {
+            return bestCanonical
+        }
+        return null
     }
 
     /**
