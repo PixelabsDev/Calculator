@@ -250,6 +250,18 @@ Crafted with precision by **Pixelabs**.
 
 ---
 
+## 🙏 Open-Source Credits & Third-Party Notices
+
+Pixelabs Calculator gratefully builds upon open-source software:
+
+- **Constructive Real Arithmetic (`com.hp.creals` / AOSP `platform/external/crcalc`)**
+  - **Engine:** Lazy arbitrary-precision constructive real arithmetic (`CR.java`, `UnaryCRFunction.java`, `StringFloatRep.java`), bundled dependency-free under `app/src/main/java/in/pixelabs/calculator/math/creals/`.
+  - **Author & Copyright Holders:** Authored by **Hans-J. Boehm**; Copyright © 1999 **Silicon Graphics, Inc. (SGI)**; Copyright © 2001–2004 **Hewlett-Packard Company / Hewlett-Packard Development Company, L.P.**; Android Open Source Project additions Copyright © 2015 **The Android Open Source Project (AOSP)**.
+  - **License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0) and upstream SGI / Hewlett-Packard permissive notices. Full copyright, disclaimer, and license text is included in [NOTICE](NOTICE) and published at [policies.pixelabs.in/calculator/license.html](https://policies.pixelabs.in/calculator/license.html).
+- **Android Platform & Kotlin Libraries:** Jetpack Compose, Material 3, Room, AndroidX Core/Lifecycle (Apache License 2.0, Google LLC), and Kotlin / Kotlin Coroutines (Apache License 2.0, JetBrains s.r.o. and Kotlin Foundation).
+
+---
+
 ## ⚖️ License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details. Third-party components retain their respective licenses as documented in [NOTICE](NOTICE).
