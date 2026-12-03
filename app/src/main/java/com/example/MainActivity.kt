@@ -79,6 +79,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -1830,6 +1831,21 @@ fun CalculatorExpressionDisplay(
     val outputTransformation = remember {
         ThousandsOutputTransformation(localeProvider = { latestLocale })
     }
+    val pasteSanitizingInputTransformation = remember {
+        InputTransformation {
+            val raw = asCharSequence().toString()
+            val sanitized = ExpressionFormatter.normalizeLocalizedInput(raw, latestLocale)
+            if (sanitized != raw) {
+                val cursorEnd = selection.end.coerceIn(0, raw.length)
+                val sanitizedPrefixLen = ExpressionFormatter.normalizeLocalizedInput(
+                    raw.substring(0, cursorEnd),
+                    latestLocale
+                ).length.coerceIn(0, sanitized.length)
+                replace(0, length, sanitized)
+                selection = TextRange(sanitizedPrefixLen)
+            }
+        }
+    }
     val inputScrollState = rememberScrollState()
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -2230,6 +2246,7 @@ fun CalculatorExpressionDisplay(
                                 scrollState = inputScrollState,
                                 textStyle = dynamicInputStyle,
                                 cursorBrush = activeCursorBrush,
+                                inputTransformation = pasteSanitizingInputTransformation,
                                 outputTransformation = outputTransformation,
                                 onTextLayout = { getResult ->
                                     lastTextLayout = getResult()

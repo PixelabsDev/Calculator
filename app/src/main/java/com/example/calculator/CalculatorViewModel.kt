@@ -328,9 +328,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
-        // Physical keyboard / paste edits: normalize operators and localized decimal/grouping separators
-        val cleaned = ExpressionFormatter.normalizeLocalizedInput(newValue.text)
-        val cursor = newValue.selection.end.coerceIn(0, cleaned.length)
+        // Physical keyboard / paste edits: sanitize whitespace/invisible chars and normalize symbols
+        val rawText = newValue.text
+        val rawCursor = newValue.selection.end.coerceIn(0, rawText.length)
+        val cleaned = ExpressionFormatter.normalizeLocalizedInput(rawText)
+        val cursor = if (rawCursor == rawText.length) {
+            cleaned.length
+        } else {
+            ExpressionFormatter.normalizeLocalizedInput(rawText.substring(0, rawCursor))
+                .length
+                .coerceIn(0, cleaned.length)
+        }
         updateInputField(cleaned, cursor)
     }
 
@@ -466,7 +474,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     val rawResult = parser.evaluateBigDecimal(evalInput)
                     val formattedResult = formatResultForTarget(rawResult, isPreview = false)
 
-                    val isTrivial = ExpressionParser.isSingleNumericLiteral(current) || current == formattedResult
+                    val isTrivial = current == formattedResult ||
+                        (!current.contains('e', ignoreCase = true) && ExpressionParser.isSingleNumericLiteral(current))
                     if (!isTrivial) {
                         viewModelScope.launch {
                             try {

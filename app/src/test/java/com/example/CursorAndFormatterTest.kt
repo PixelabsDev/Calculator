@@ -54,6 +54,7 @@ import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import java.math.BigDecimal
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1332,5 +1333,164 @@ class CursorAndFormatterTest {
         composeTestRule.waitForIdle()
         assertTrue(viewModel.inputState.value.startsWith("8945522270460364707245"))
         composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun clipboardPasteSanitization_stripsWhitespaceZeroWidthNormalizesSymbolsAndEvaluatesCleanly() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val parser = ExpressionParser(isRadMode = false)
+
+            // 1. Zero-width characters, BOM, NBSP, newlines, spaces around ln(e)
+            val dirtyLnE = " \n\t\u00A0\u200B\uFEFFln(\u200Ce\u200D)\r\n "
+            assertEquals("ln(e)", ExpressionFormatter.normalizeLocalizedInput(dirtyLnE, Locale.US))
+            assertEquals("ln(e)", ExpressionFormatter.normalizeLocalizedInput("  LN(e) ", Locale.US))
+            assertEquals(
+                0,
+                BigDecimal.ONE.compareTo(parser.evaluateBigDecimal(dirtyLnE).round(java.math.MathContext.DECIMAL128))
+            )
+
+            // 2. 254.46^9×2 with ASCII *, embedded spaces, NBSP, and invisible chars
+            val dirtyLarge = "\uFEFF 254.46^9 * 2\u00A0\u200B\n"
+            assertEquals("254.46^9×2", ExpressionFormatter.normalizeLocalizedInput(dirtyLarge, Locale.US))
+            assertEquals(
+                0,
+                BigDecimal("8945522270460364707245.194422227926797312").compareTo(
+                    parser.evaluateBigDecimal(dirtyLarge)
+                )
+            )
+
+            // 3. Scientific notation multiplication & typographic dashes / division
+            val dirtySciMul = " 1e+35 * 2 \u200B"
+            assertEquals("1e+35×2", ExpressionFormatter.normalizeLocalizedInput(dirtySciMul, Locale.US))
+            assertEquals(0, BigDecimal("2e35").compareTo(parser.evaluateBigDecimal(dirtySciMul)))
+
+            val dirtyDashesDiv = " 10 − 3 – 1 — 1 / 1 "
+            assertEquals("10-3-1-1÷1", ExpressionFormatter.normalizeLocalizedInput(dirtyDashesDiv, Locale.US))
+            assertEquals(0, BigDecimal("5").compareTo(parser.evaluateBigDecimal(dirtyDashesDiv)))
+
+            // 4. Single scientific literal with whitespace/zero-width stays valid single number
+            val dirtySingleSci = " 8.94552227e+21\u200B\n "
+            val cleanedSci = ExpressionFormatter.normalizeLocalizedInput(dirtySingleSci, Locale.US)
+            assertEquals("8.94552227e+21", cleanedSci)
+            assertTrue(ExpressionParser.isSingleNumericLiteral(cleanedSci))
+            assertEquals(0, BigDecimal("8945522270000000000000").compareTo(parser.evaluateBigDecimal(dirtySingleSci)))
+
+            // 5. Canonical 3-decimal scientific float isn't mangled as grouping dot in de-DE
+            assertEquals(
+                "1.234e+5",
+                ExpressionFormatter.normalizeLocalizedInput(" 1.234e+5\u200B ", Locale.GERMANY)
+            )
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun clipboardPaste_evaluatesIdenticallyAndSavesCalculationsToHistoryOnEquals() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val dao = AppDatabase.getDatabase(application).historyDao()
+            runBlocking { dao.deleteAllHistory() }
+
+            composeTestRule.setContent {
+                MyApplicationTheme {
+                    CalculatorAppScreen(viewModel = viewModel)
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // 1. Pasted ln(e) with whitespace & zero-width chars updates ViewModel identically to keypad input & saves to History
+            viewModel.onInputFieldValueChange(
+                TextFieldValue("  \u200Bln(\u200Ce)\n ", TextRange(10))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("ln(e)", viewModel.inputState.value)
+            assertFalse(viewModel.isResultState.value)
+            assertEquals("1", viewModel.resultState.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("1", viewModel.inputState.value)
+            assertTrue(viewModel.isResultState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking { dao.getAllHistory().first().any { it.expression == "ln(e)" && it.result == "1" } }
+            }
+
+            // 2. Pasted 254.46^9×2 evaluates & saves to History without Format error
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue("\uFEFF 254.46^9 * 2 \u200B", TextRange(16))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("254.46^9×2", viewModel.inputState.value)
+            assertEquals(null, viewModel.errorResId.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertTrue(viewModel.inputState.value.startsWith("8945522270460364707245"))
+            assertEquals(null, viewModel.errorResId.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking {
+                    dao.getAllHistory().first().any {
+                        it.expression == "254.46^9×2" && it.result.startsWith("8945522270460364707245")
+                    }
+                }
+            }
+
+            // 3. Pasted 1e+35*2 evaluates to 2e35 & saves to History
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue(" 1e+35 * 2\n", TextRange(11))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("1e+35×2", viewModel.inputState.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("2e35", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking { dao.getAllHistory().first().any { it.expression == "1e+35×2" && it.result == "2e35" } }
+            }
+
+            // 4. Pasted single scientific number 8.94552227e+21 expands cleanly & saves to History
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue(" 8.94552227e+21\u200B ", TextRange(17))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("8.94552227e+21", viewModel.inputState.value)
+            assertEquals(null, viewModel.errorResId.value)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("8945522270000000000000", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking {
+                    dao.getAllHistory().first().any {
+                        it.expression == "8.94552227e+21" && it.result == "8945522270000000000000"
+                    }
+                }
+            }
+
+            // 5. Interior paste cursor remapping ("10 * 2|+5" -> "10×2|+5" at cursor 4) & History save
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.onInputFieldValueChange(
+                TextFieldValue("10 * 2+5", TextRange(6))
+            )
+            composeTestRule.waitForIdle()
+            assertEquals("10×2+5", viewModel.inputState.value)
+            assertEquals(TextRange(4), viewModel.inputFieldState.value.selection)
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("25", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                runBlocking { dao.getAllHistory().first().any { it.expression == "10×2+5" && it.result == "25" } }
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
     }
 }

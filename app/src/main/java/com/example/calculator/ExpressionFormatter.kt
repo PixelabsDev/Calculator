@@ -19,7 +19,21 @@ import java.util.Locale
  */
 object ExpressionFormatter {
 
-    private val DOT_THREE_DIGIT_GROUPING_REGEX = Regex("""\.(\d{3})(?!\d)""")
+    private val DOT_THREE_DIGIT_GROUPING_REGEX = Regex("""\.(\d{3})(?![\deE])""")
+    private val FUNCTION_NAME_CASE_REGEX = Regex(
+        """(asin|acos|atan|sqrt|sin|cos|tan|log|ln)\(""",
+        RegexOption.IGNORE_CASE
+    )
+    private val INVISIBLE_CLIPBOARD_CHARS = setOf(
+        '\u200B', // Zero-width space
+        '\u200C', // Zero-width non-joiner
+        '\u200D', // Zero-width joiner
+        '\uFEFF', // BOM / Zero-width no-break space
+        '\u2060', // Word joiner
+        '\u200E', // Left-to-right mark
+        '\u200F', // Right-to-left mark
+        '\u00AD'  // Soft hyphen
+    )
 
     data class FormattedMapping(
         val formattedText: String,
@@ -33,21 +47,45 @@ object ExpressionFormatter {
     }
 
     /**
+     * Strips leading, trailing, and embedded whitespace, newlines, non-breaking spaces, and
+     * zero-width/invisible characters while normalizing Unicode dashes and math operators.
+     */
+    fun sanitizeInputText(raw: String, useDisplayOperators: Boolean = true): String {
+        if (raw.isEmpty()) return raw
+        val out = StringBuilder(raw.length)
+        for (i in 0 until raw.length) {
+            val ch = raw[i]
+            if (ch.isWhitespace() || ch == '\u00A0' || ch == '\u202F' || ch in INVISIBLE_CLIPBOARD_CHARS) {
+                continue
+            }
+            val normalizedChar = when (ch) {
+                '−', '–', '—', '﹣', '－' -> '-'
+                '*', '⋅', '∙', '✕', '✖' -> if (useDisplayOperators) '×' else '*'
+                '/', '∕', '⁄' -> if (useDisplayOperators) '÷' else '/'
+                '×' -> if (useDisplayOperators) '×' else '*'
+                '÷' -> if (useDisplayOperators) '÷' else '/'
+                else -> ch
+            }
+            out.append(normalizedChar)
+        }
+        val compact = out.toString()
+        return FUNCTION_NAME_CASE_REGEX.replace(compact) { match ->
+            match.value.lowercase(Locale.ROOT)
+        }
+    }
+
+    /**
      * Normalizes localized clipboard/keyboard input into canonical arithmetic syntax using '.'
-     * as the decimal separator and strips locale grouping separators safely.
+     * as the decimal separator and strips whitespace, invisible characters, and locale grouping safely.
      */
     fun normalizeLocalizedInput(raw: String, locale: Locale = Locale.getDefault()): String {
         val (decimalSep, groupingSep) = localeSeparators(locale)
-        var cleaned = raw
-            .replace("\u202F", "")
-            .replace("\u00A0", "")
-            .replace("*", "×")
-            .replace("/", "÷")
+        var cleaned = sanitizeInputText(raw, useDisplayOperators = true)
 
         if (decimalSep == ',') {
             // In locales like de-DE/es-ES where decimal is ',' and grouping is '.',
             // strip '.' only when followed by an exact 3-digit grouping run so canonical
-            // 1- or 2-digit decimals (e.g. "2.5", "2.55") remain untouched.
+            // 1- or 2-digit decimals (e.g. "2.5", "2.55") and scientific floats remain untouched.
             if (groupingSep == '.') {
                 cleaned = cleaned.replace(DOT_THREE_DIGIT_GROUPING_REGEX, "$1")
             } else if (groupingSep != ',' && !groupingSep.isWhitespace()) {
@@ -71,10 +109,7 @@ object ExpressionFormatter {
      */
     fun normalizeForEvaluation(expression: String, locale: Locale = Locale.getDefault()): String {
         val (decimalSep, groupingSep) = localeSeparators(locale)
-        var normalized = expression
-            .replace("\u202F", "")
-            .replace("\u00A0", "")
-            .replace(" ", "")
+        var normalized = sanitizeInputText(expression, useDisplayOperators = false)
 
         if (decimalSep == ',') {
             if (groupingSep == '.' && normalized.contains(',')) {
@@ -93,8 +128,6 @@ object ExpressionFormatter {
         }
 
         return normalized
-            .replace("×", "*")
-            .replace("÷", "/")
             .replace("sin⁻¹", "asin")
             .replace("cos⁻¹", "acos")
             .replace("tan⁻¹", "atan")
