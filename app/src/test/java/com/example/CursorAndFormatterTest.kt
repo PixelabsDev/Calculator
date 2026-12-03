@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.TextPaint
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +52,7 @@ import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.LightSurface
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import java.math.BigDecimal
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -1190,5 +1194,143 @@ class CursorAndFormatterTest {
         viewModel.setInput("10000!")
         viewModel.handleKeyPress("=")
         assertEquals(application.getString(R.string.error_value_too_large), viewModel.resultState.value)
+    }
+
+    @Test
+    fun adaptiveWidthResultFitting_handles9Pow30Vs9Pow31AndDecimalTrimmingWithTextPaint() {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.SANS_SERIF
+            textSize = 49.5f // 18sp * 2.75 density
+        }
+
+        // Minimum readable floor checks
+        assertTrue(DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP.last() >= 18f)
+        assertTrue(DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP.last() >= 18f)
+        assertTrue(DisplayTypographyScaler.LANDSCAPE_RESULT_SIZES_SP.last() >= 18f)
+
+        val val9Pow30 = BigDecimal("42391158275216203514294433201")
+        val plain9Pow30 = "42,391,158,275,216,203,514,294,433,201"
+        val sci9Pow30 = "4.239115828e+28"
+
+        val val9Pow31 = BigDecimal("381520424476945831628649898809")
+        val plain9Pow31 = "381,520,424,476,945,831,628,649,898,809"
+        val sci9Pow31 = "3.815204245e+29"
+
+        val w30 = paint.measureText(plain9Pow30)
+        val w31 = paint.measureText(plain9Pow31)
+        assertTrue("Expected 39-char 9^31 ($w31) to exceed 38-char 9^30 ($w30)", w31 > w30)
+        val between30And31 = (w30 + w31) / 2f
+
+        // 1. Direct fitResultToWidth: 9^30 fits, 9^31 falls back to scientific
+        assertEquals(
+            plain9Pow30,
+            DisplayTypographyScaler.fitResultToWidth(
+                val9Pow30, plain9Pow30, sci9Pow30, paint, between30And31, Locale.US
+            )
+        )
+        assertEquals(
+            sci9Pow31,
+            DisplayTypographyScaler.fitResultToWidth(
+                val9Pow31, plain9Pow31, sci9Pow31, paint, between30And31, Locale.US
+            )
+        )
+
+        // 2. Decimal-heavy 254.46^9 * 2: integer part fits -> trims decimals to fit; narrow width -> scientific
+        val decimalVal = BigDecimal("8945522270460364707245.194422227926797312")
+        val decimalPlain = "8,945,522,270,460,364,707,245.194422227927"
+        val decimalSci = "8.945522271e+21"
+        val intAndSixDecWidth = paint.measureText("8,945,522,270,460,364,707,245.194422")
+        val trimmedFormatted = DisplayTypographyScaler.fitResultToWidth(
+            decimalVal, decimalPlain, decimalSci, paint, intAndSixDecWidth, Locale.US
+        )
+        assertTrue("Expected trimmed decimal starting with int part, got $trimmedFormatted", trimmedFormatted.startsWith("8,945,522,270,460,364,707,245."))
+        assertTrue("Expected trimmed string to fit width ($intAndSixDecWidth), got ${paint.measureText(trimmedFormatted)}", paint.measureText(trimmedFormatted) <= intAndSixDecWidth)
+        assertTrue("Expected trimmed decimal shorter than full 12-decimal plain", trimmedFormatted.length < decimalPlain.length)
+
+        val tooNarrowForInt = paint.measureText("8,945,522,270,460,364,707")
+        assertEquals(
+            decimalSci,
+            DisplayTypographyScaler.fitResultToWidth(
+                decimalVal, decimalPlain, decimalSci, paint, tooNarrowForInt, Locale.US
+            )
+        )
+
+        // 3. ViewModel integration with reported display width
+        viewModel.updateDisplayFitConfig(
+            availableInputWidthPx = between30And31,
+            availablePreviewWidthPx = between30And31,
+            inputMinPaint = paint,
+            previewMinPaint = paint,
+            locale = Locale.US
+        )
+        viewModel.setInput("9^30")
+        composeTestRule.waitForIdle()
+        assertEquals("42391158275216203514294433201", viewModel.resultState.value)
+        viewModel.handleKeyPress("=")
+        assertEquals("42391158275216203514294433201", viewModel.inputState.value)
+
+        viewModel.setInput("9^31")
+        composeTestRule.waitForIdle()
+        assertEquals("3.815204245e+29", viewModel.resultState.value)
+        viewModel.handleKeyPress("=")
+        assertEquals("3.815204245e+29", viewModel.inputState.value)
+
+        // Chaining on width-adapted scientific notation remains accurate and fits width
+        viewModel.handleKeyPress("÷")
+        viewModel.handleKeyPress("9")
+        viewModel.handleKeyPress("=")
+        val chainedDisplay = ExpressionFormatter.formatResultForDisplay(viewModel.inputState.value, Locale.US)
+        assertTrue(paint.measureText(chainedDisplay) <= between30And31)
+        assertTrue(viewModel.inputState.value.startsWith("4239115827"))
+
+        // Narrow width forcing decimal trimming on 254.46^9×2 in ViewModel
+        viewModel.updateDisplayFitConfig(
+            availableInputWidthPx = intAndSixDecWidth,
+            availablePreviewWidthPx = intAndSixDecWidth,
+            inputMinPaint = paint,
+            previewMinPaint = paint,
+            locale = Locale.US
+        )
+        viewModel.setInput("254.46^9×2")
+        composeTestRule.waitForIdle()
+        val previewDisplay = ExpressionFormatter.formatResultForDisplay(viewModel.resultState.value, Locale.US)
+        assertTrue(previewDisplay.startsWith("8,945,522,270,460,364,707,245."))
+        assertTrue(paint.measureText(previewDisplay) <= intAndSixDecWidth)
+        viewModel.handleKeyPress("=")
+        val vmDecimalDisplay = ExpressionFormatter.formatResultForDisplay(viewModel.inputState.value, Locale.US)
+        assertTrue(vmDecimalDisplay.startsWith("8,945,522,270,460,364,707,245."))
+        assertTrue(paint.measureText(vmDecimalDisplay) <= intAndSixDecWidth)
+
+        // Tiny number (1e-9) on ultra-narrow width never truncates to "0" -> scientific fallback
+        val narrowForTiny = paint.measureText("1e-9") + 1f
+        assertEquals(
+            "1e-9",
+            DisplayTypographyScaler.fitResultToWidth(
+                BigDecimal("0.000000001"), "0.000000001", "1e-9", paint, narrowForTiny, Locale.US
+            )
+        )
+    }
+
+    @Test
+    fun composeUi_largeResultsMeasureWidthAndAdaptWithoutClipping() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        viewModel.setInput("9^31")
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        composeTestRule.waitForIdle()
+        val result9Pow31 = viewModel.inputState.value
+        assertTrue(result9Pow31.isNotEmpty())
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
+
+        viewModel.setInput("254.46^9×2")
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(viewModel.inputState.value.startsWith("8945522270460364707245"))
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
     }
 }

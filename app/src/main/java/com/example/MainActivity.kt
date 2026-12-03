@@ -3,7 +3,10 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.net.Uri
+import android.text.TextPaint
 import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
@@ -802,6 +805,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
                                     previewResult = displayPreview,
                                     inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
+                                    resultSizeTiers = DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP,
                                     previewSizeTiers = DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP,
                                     inputBaseStyle = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Normal),
                                     previewBaseStyle = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Normal),
@@ -811,6 +815,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     cursorColor = calcColors.cursor,
                                     focusRequester = expressionFocusRequester,
                                     onEditableAttachedChange = { isEditableAttached = it },
+                                    onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
+                                    onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
                                     modifier = Modifier.fillMaxWidth(),
                                     contentVerticalArrangement = Arrangement.Center,
                                     spaceBetweenInputAndPreview = 8.dp
@@ -1803,6 +1809,9 @@ fun CalculatorExpressionDisplay(
     cursorColor: Color,
     focusRequester: FocusRequester,
     onEditableAttachedChange: (Boolean) -> Unit = {},
+    resultSizeTiers: FloatArray = inputSizeTiers,
+    onDisplayFitConfigChanged: (Float, Float, TextPaint, TextPaint, Locale) -> Unit = { _, _, _, _, _ -> },
+    onVerifyFittedWidths: (Float, Float, Locale, (String) -> Float, (String) -> Float) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
     contentVerticalArrangement: Arrangement.Vertical = Arrangement.Bottom,
     spaceBetweenInputAndPreview: Dp = 8.dp
@@ -1816,6 +1825,8 @@ fun CalculatorExpressionDisplay(
     val latestLocale by rememberUpdatedState(activeLocale)
     val latestOnDisplayTap by rememberUpdatedState(onDisplayTap)
     val latestOnEdgeTapSnapCursor by rememberUpdatedState(onEdgeTapSnapCursor)
+    val latestOnDisplayFitConfigChanged by rememberUpdatedState(onDisplayFitConfigChanged)
+    val latestOnVerifyFittedWidths by rememberUpdatedState(onVerifyFittedWidths)
     val outputTransformation = remember {
         ThousandsOutputTransformation(localeProvider = { latestLocale })
     }
@@ -1936,11 +1947,100 @@ fun CalculatorExpressionDisplay(
     BoxWithConstraints(modifier = modifier) {
         val containerWidth = maxWidth
         val availableWidthPx = with(density) { (maxWidth - 8.dp).toPx() }.coerceAtLeast(1f)
+        val availableResultWidthPx = with(density) { (maxWidth - 10.dp).toPx() }.coerceAtLeast(1f)
+        val activeInputSizeTiers = if (isResultState) resultSizeTiers else inputSizeTiers
+        val activeInputFitWidthPx = if (isResultState) availableResultWidthPx else availableWidthPx
 
-        val fittedInputFontSp = remember(formattedInput, availableWidthPx, inputBaseStyle, inputSizeTiers) {
+        val minResultFontSp = resultSizeTiers.lastOrNull() ?: 18f
+        val minPreviewFontSp = previewSizeTiers.lastOrNull() ?: 18f
+
+        val resultMinStyle = remember(minResultFontSp, inputBaseStyle) {
+            inputBaseStyle.copy(
+                fontSize = minResultFontSp.sp,
+                lineHeight = (minResultFontSp * 1.15f).sp,
+                fontFamily = FontFamily.SansSerif,
+                fontFeatureSettings = "tnum"
+            )
+        }
+        val previewMinStyle = remember(minPreviewFontSp, previewBaseStyle) {
+            previewBaseStyle.copy(
+                fontSize = minPreviewFontSp.sp,
+                lineHeight = (minPreviewFontSp * 1.2f).sp,
+                fontFamily = FontFamily.SansSerif,
+                fontFeatureSettings = "tnum"
+            )
+        }
+
+        val densityPx = density.density
+        val fontScale = density.fontScale
+        val resultMinPaint = remember(minResultFontSp, densityPx, fontScale, inputBaseStyle) {
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.SANS_SERIF
+                textSize = minResultFontSp * densityPx * fontScale
+                fontFeatureSettings = "tnum"
+                if (inputBaseStyle.letterSpacing.isSp) {
+                    letterSpacing = inputBaseStyle.letterSpacing.value / minResultFontSp
+                }
+            }
+        }
+        val previewMinPaint = remember(minPreviewFontSp, densityPx, fontScale, previewBaseStyle) {
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.SANS_SERIF
+                textSize = minPreviewFontSp * densityPx * fontScale
+                fontFeatureSettings = "tnum"
+                if (previewBaseStyle.letterSpacing.isSp) {
+                    letterSpacing = previewBaseStyle.letterSpacing.value / minPreviewFontSp
+                }
+            }
+        }
+
+        LaunchedEffect(availableResultWidthPx, availableWidthPx, resultMinPaint, previewMinPaint, activeLocale) {
+            latestOnDisplayFitConfigChanged(
+                availableResultWidthPx,
+                availableWidthPx,
+                resultMinPaint,
+                previewMinPaint,
+                activeLocale
+            )
+        }
+
+        LaunchedEffect(
+            isResultState,
+            formattedInput,
+            formattedPreview,
+            availableResultWidthPx,
+            availableWidthPx,
+            resultMinStyle,
+            previewMinStyle,
+            activeLocale
+        ) {
+            latestOnVerifyFittedWidths(
+                availableResultWidthPx,
+                availableWidthPx,
+                activeLocale,
+                { candidate ->
+                    textMeasurer.measure(
+                        text = AnnotatedString(candidate),
+                        style = resultMinStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    ).size.width.toFloat()
+                },
+                { candidate ->
+                    textMeasurer.measure(
+                        text = AnnotatedString(candidate),
+                        style = previewMinStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    ).size.width.toFloat()
+                }
+            )
+        }
+
+        val fittedInputFontSp = remember(formattedInput, activeInputFitWidthPx, inputBaseStyle, activeInputSizeTiers) {
             DisplayTypographyScaler.selectFittingFontSizeSp(
-                tiersSp = inputSizeTiers,
-                maxWidthPx = availableWidthPx
+                tiersSp = activeInputSizeTiers,
+                maxWidthPx = activeInputFitWidthPx
             ) { candidateSp ->
                 textMeasurer.measure(
                     text = AnnotatedString(formattedInput),
@@ -2086,7 +2186,7 @@ fun CalculatorExpressionDisplay(
                     if (isResultState) {
                         // Evaluated result is strictly read-only: no cursor on tap, while preserving system copy on long-press
                         val resultScrollState = rememberScrollState()
-                        LaunchedEffect(formattedInput) {
+                        LaunchedEffect(formattedInput, fittedInputFontSp) {
                             resultScrollState.scrollTo(resultScrollState.maxValue)
                         }
                         Box(
@@ -2355,6 +2455,7 @@ fun LandscapeCalculatorLayout(
                     onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
                     previewResult = result,
                     inputSizeTiers = DisplayTypographyScaler.LANDSCAPE_INPUT_SIZES_SP,
+                    resultSizeTiers = DisplayTypographyScaler.LANDSCAPE_RESULT_SIZES_SP,
                     previewSizeTiers = DisplayTypographyScaler.LANDSCAPE_PREVIEW_SIZES_SP,
                     inputBaseStyle = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Normal),
                     previewBaseStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
@@ -2364,6 +2465,8 @@ fun LandscapeCalculatorLayout(
                     cursorColor = colors.cursor,
                     focusRequester = focusRequester,
                     onEditableAttachedChange = onEditableAttachedChange,
+                    onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
+                    onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()

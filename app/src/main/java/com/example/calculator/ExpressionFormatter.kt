@@ -1,11 +1,14 @@
 package com.example.calculator
 
+import android.text.TextPaint
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
@@ -214,10 +217,14 @@ object ExpressionFormatter {
  */
 object DisplayTypographyScaler {
     val PORTRAIT_INPUT_SIZES_SP = floatArrayOf(56f, 44f, 36f, 28f)
+    val PORTRAIT_RESULT_SIZES_SP = floatArrayOf(56f, 44f, 36f, 28f, 22f, 18f)
     val PORTRAIT_PREVIEW_SIZES_SP = floatArrayOf(32f, 26f, 22f, 18f)
 
     val LANDSCAPE_INPUT_SIZES_SP = floatArrayOf(34f, 28f, 23f, 18f)
+    val LANDSCAPE_RESULT_SIZES_SP = floatArrayOf(34f, 28f, 23f, 18f)
     val LANDSCAPE_PREVIEW_SIZES_SP = floatArrayOf(22f, 18f, 15f, 13f)
+
+    private val SCIENTIFIC_SIG_FIG_TIERS = intArrayOf(10, 8, 6, 4)
 
     /**
      * Picks the largest size in [tiersSp] (descending) whose measured single-line pixel width
@@ -236,6 +243,155 @@ object DisplayTypographyScaler {
             }
         }
         return tiersSp.last()
+    }
+
+    /**
+     * Measures [plainFormatted] with [paint] (configured at the minimum readable font size)
+     * against [availableWidthPx]. If the full plain number fits, returns it; for decimal numbers
+     * whose integer part fits, trims trailing decimal places via binary search; otherwise falls
+     * back to [scientificFormatted] so no digit is ever clipped or forces horizontal scrolling.
+     */
+    fun fitResultToWidth(
+        value: BigDecimal,
+        plainFormatted: String,
+        scientificFormatted: String,
+        paint: TextPaint,
+        availableWidthPx: Float,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (availableWidthPx <= 0f) return plainFormatted
+        if (paint.measureText(plainFormatted) <= availableWidthPx) {
+            return plainFormatted
+        }
+
+        val decimalSep = ExpressionFormatter.localeSeparators(locale).first
+        val decIdx = when {
+            plainFormatted.indexOf(decimalSep) >= 0 -> plainFormatted.indexOf(decimalSep)
+            plainFormatted.indexOf('.') >= 0 -> plainFormatted.indexOf('.')
+            else -> -1
+        }
+        if (decIdx < 0) {
+            return scientificFormatted
+        }
+
+        val intPartFormatted = plainFormatted.substring(0, decIdx)
+        if (paint.measureText(intPartFormatted) > availableWidthPx) {
+            return scientificFormatted
+        }
+
+        val trimmedCanonical = trimDecimalToFitWidth(
+            value = value,
+            maxFracDigits = (plainFormatted.length - decIdx - 1).coerceAtLeast(1),
+            availableWidthPx = availableWidthPx,
+            locale = locale,
+            measureDisplayWidthPx = { displayCandidate -> paint.measureText(displayCandidate) }
+        )
+        return if (trimmedCanonical != null) {
+            ExpressionFormatter.formatForDisplay(trimmedCanonical, locale)
+        } else {
+            scientificFormatted
+        }
+    }
+
+    /**
+     * Width-adaptive formatter returning a canonical (dot-decimal, ungrouped) result string
+     * verified by measuring its locale-formatted representation via [measureDisplayWidthPx].
+     */
+    fun fitCanonicalResultToWidth(
+        value: BigDecimal,
+        plainCanonical: String,
+        availableWidthPx: Float,
+        locale: Locale = Locale.getDefault(),
+        scientificProvider: (sigFigs: Int) -> String,
+        measureDisplayWidthPx: (String) -> Float
+    ): String {
+        if (availableWidthPx <= 0f) return plainCanonical
+
+        val clean = value.stripTrailingZeros()
+        if (clean.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val sciExp = clean.precision().toLong() - clean.scale().toLong() - 1L
+        fun fittingScientific(): String {
+            for (sigFigs in SCIENTIFIC_SIG_FIG_TIERS) {
+                val candidate = scientificProvider(sigFigs)
+                val candidateDisplay = ExpressionFormatter.formatForDisplay(candidate, locale)
+                if (measureDisplayWidthPx(candidateDisplay) <= availableWidthPx) {
+                    return candidate
+                }
+            }
+            return scientificProvider(SCIENTIFIC_SIG_FIG_TIERS.last())
+        }
+
+        if (sciExp >= 30L || sciExp < -9L) {
+            return fittingScientific()
+        }
+
+        val plainDisplay = ExpressionFormatter.formatForDisplay(plainCanonical, locale)
+        if (measureDisplayWidthPx(plainDisplay) <= availableWidthPx) {
+            return plainCanonical
+        }
+
+        val dotIdx = plainCanonical.indexOf('.')
+        if (dotIdx < 0) {
+            return fittingScientific()
+        }
+
+        val intPartDisplay = ExpressionFormatter.formatForDisplay(plainCanonical.substring(0, dotIdx), locale)
+        if (measureDisplayWidthPx(intPartDisplay) > availableWidthPx) {
+            return fittingScientific()
+        }
+
+        val maxFracDigits = (plainCanonical.length - dotIdx - 1).coerceAtLeast(1)
+        return trimDecimalToFitWidth(
+            value = clean,
+            maxFracDigits = maxFracDigits,
+            availableWidthPx = availableWidthPx,
+            locale = locale,
+            measureDisplayWidthPx = measureDisplayWidthPx
+        ) ?: fittingScientific()
+    }
+
+    private fun trimDecimalToFitWidth(
+        value: BigDecimal,
+        maxFracDigits: Int,
+        availableWidthPx: Float,
+        locale: Locale,
+        measureDisplayWidthPx: (String) -> Float
+    ): String? {
+        val clean = value.stripTrailingZeros()
+        if (clean.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val isMagnitudeLessThanOne = clean.abs() < BigDecimal.ONE
+        var low = 0
+        var high = (maxFracDigits - 1).coerceAtLeast(0)
+        var bestCanonical: String? = null
+
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val rounded = clean.setScale(mid, RoundingMode.HALF_UP).stripTrailingZeros()
+            if (rounded.compareTo(BigDecimal.ZERO) == 0 && isMagnitudeLessThanOne) {
+                low = mid + 1
+                continue
+            }
+            val postExp = rounded.precision().toLong() - rounded.scale().toLong() - 1L
+            if (postExp >= 30L) {
+                high = mid - 1
+                continue
+            }
+            val candCanonical = if (rounded.compareTo(BigDecimal.ZERO) == 0) "0" else rounded.toPlainString()
+            val candDisplay = ExpressionFormatter.formatForDisplay(candCanonical, locale)
+            if (measureDisplayWidthPx(candDisplay) <= availableWidthPx) {
+                bestCanonical = candCanonical
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+
+        if (bestCanonical != null && !(isMagnitudeLessThanOne && !bestCanonical.contains('.'))) {
+            return bestCanonical
+        }
+        return null
     }
 
     /**
