@@ -1160,7 +1160,7 @@ class CursorAndFormatterTest {
 
         viewModel.setInput("10^30")
         viewModel.handleKeyPress("=")
-        assertEquals("1e+30", viewModel.inputState.value)
+        assertEquals("1e30", viewModel.inputState.value)
 
         viewModel.setInput("1÷10^9")
         viewModel.handleKeyPress("=")
@@ -1174,21 +1174,21 @@ class CursorAndFormatterTest {
         viewModel.setInput("9999!")
         viewModel.handleKeyPress("=")
         val fact9999Display = viewModel.inputState.value
-        assertEquals("2.846259681e+35655", fact9999Display)
+        assertEquals("2.846259681e35655", fact9999Display)
         assertEquals(
-            "2.846259681e+35655",
+            "2.846259681e35655",
             ExpressionFormatter.formatResultForDisplay(fact9999Display)
         )
 
         // Re-pressing '=' on scientific notation preserves value rather than treating 'e' as Euler's number
         viewModel.handleKeyPress("=")
-        assertEquals("2.846259681e+35655", viewModel.inputState.value)
+        assertEquals("2.846259681e35655", viewModel.inputState.value)
 
         // Chaining ÷ 9999 = evaluates cleanly to ~9998!
         viewModel.handleKeyPress("÷")
         "9999".forEach { viewModel.handleKeyPress(it.toString()) }
         viewModel.handleKeyPress("=")
-        assertEquals("2.846544335e+35651", viewModel.inputState.value)
+        assertEquals("2.846544335e35651", viewModel.inputState.value)
 
         // 10000! exceeds cap -> standardized error message
         viewModel.setInput("10000!")
@@ -1210,11 +1210,11 @@ class CursorAndFormatterTest {
 
         val val9Pow30 = BigDecimal("42391158275216203514294433201")
         val plain9Pow30 = "42,391,158,275,216,203,514,294,433,201"
-        val sci9Pow30 = "4.239115828e+28"
+        val sci9Pow30 = "4.239115828e28"
 
         val val9Pow31 = BigDecimal("381520424476945831628649898809")
         val plain9Pow31 = "381,520,424,476,945,831,628,649,898,809"
-        val sci9Pow31 = "3.815204245e+29"
+        val sci9Pow31 = "3.815204245e29"
 
         val w30 = paint.measureText(plain9Pow30)
         val w31 = paint.measureText(plain9Pow31)
@@ -1238,7 +1238,7 @@ class CursorAndFormatterTest {
         // 2. Decimal-heavy 254.46^9 * 2: integer part fits -> trims decimals to fit; narrow width -> scientific
         val decimalVal = BigDecimal("8945522270460364707245.194422227926797312")
         val decimalPlain = "8,945,522,270,460,364,707,245.194422227927"
-        val decimalSci = "8.945522271e+21"
+        val decimalSci = "8.945522271e21"
         val intAndSixDecWidth = paint.measureText("8,945,522,270,460,364,707,245.194422")
         val trimmedFormatted = DisplayTypographyScaler.fitResultToWidth(
             decimalVal, decimalPlain, decimalSci, paint, intAndSixDecWidth, Locale.US
@@ -1271,9 +1271,9 @@ class CursorAndFormatterTest {
 
         viewModel.setInput("9^31")
         composeTestRule.waitForIdle()
-        assertEquals("3.815204245e+29", viewModel.resultState.value)
+        assertEquals("3.815204245e29", viewModel.resultState.value)
         viewModel.handleKeyPress("=")
-        assertEquals("3.815204245e+29", viewModel.inputState.value)
+        assertEquals("3.815204245e29", viewModel.inputState.value)
 
         // Chaining on width-adapted scientific notation remains accurate and fits width
         viewModel.handleKeyPress("÷")

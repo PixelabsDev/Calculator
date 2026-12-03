@@ -793,7 +793,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
      * - Full expanded decimal/integer output when the integer part fits within 30 digits
      *   and magnitude is at least 1e-9 (e.g. 254.46^9 * 2 -> full digits).
      * - Clean scientific notation with dynamic mantissa scaling when integers exceed 30 digits
-     *   (e.g., 9999! -> 2.846259681e+35655) or for tiny non-zero numbers (< 1e-9).
+     *   (e.g., 9999! -> 2.846259681e35655) or for tiny non-zero numbers (< 1e-9).
      */
     fun formatResult(value: BigDecimal): String {
         if (value.compareTo(BigDecimal.ZERO) == 0) return "0"
@@ -839,8 +839,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             val frac = digits.substring(1).trimEnd('0')
             if (frac.isEmpty()) digits.substring(0, 1) else "${digits[0]}.$frac"
         }
-        val expSign = if (finalExp >= 0L) "+" else ""
-        return "$sign${mantissa}e$expSign$finalExp"
+        return "$sign${mantissa}e$finalExp"
     }
 
     private fun formatScientificBigDecimal(clean: BigDecimal, maxSigFigs: Int): String {

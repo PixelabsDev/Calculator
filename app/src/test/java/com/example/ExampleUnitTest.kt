@@ -101,6 +101,7 @@ class ExampleUnitTest {
         assertEquals(0, BigDecimal("8945522270000000000000").compareTo(parser.evaluateBigDecimal("8.94552227e21")))
         assertEquals(0, BigDecimal("8945522270000000000001").compareTo(parser.evaluateBigDecimal("8.94552227e21+1")))
         assertEquals(0, BigDecimal("2.84625968e+35655").compareTo(parser.evaluateBigDecimal("2.84625968e+35655")))
+        assertEquals(0, BigDecimal("2.84625968e+35655").compareTo(parser.evaluateBigDecimal("2.84625968e35655")))
         assertEquals(0, BigDecimal("0.00003").compareTo(parser.evaluateBigDecimal("1.5e-5×2")))
         assertEquals(0, BigDecimal("20000000000").compareTo(parser.evaluateBigDecimal("2E+10")))
 
@@ -114,6 +115,7 @@ class ExampleUnitTest {
 
         assertTrue(ExpressionParser.isSingleNumericLiteral("8.94552227e21"))
         assertTrue(ExpressionParser.isSingleNumericLiteral("2.846259681e+35655"))
+        assertTrue(ExpressionParser.isSingleNumericLiteral("2.846259681e35655"))
         assertTrue(ExpressionParser.isSingleNumericLiteral("-1.5e-5"))
         assertFalse(ExpressionParser.isSingleNumericLiteral("2e"))
         assertFalse(ExpressionParser.isSingleNumericLiteral("e"))
