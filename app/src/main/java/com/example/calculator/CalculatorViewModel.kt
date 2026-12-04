@@ -14,13 +14,22 @@ import com.example.data.HistoryRepository
 import com.example.report.ReportManager
 import com.example.report.ReportSubmitState
 import com.example.report.UserReport
+import `in`.pixelabs.calculator.math.creals.CR
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -193,6 +202,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private var displayFitSpec: DisplayFitSpec? = null
     private val _lastEvaluatedValue = MutableStateFlow<BigDecimal?>(null)
     private val _lastPreviewValue = MutableStateFlow<BigDecimal?>(null)
+    private var _lastEvaluatedCR: ConstructiveResult? = null
+    private var _lastPreviewCR: ConstructiveResult? = null
+    private var pendingEqualsJob: Job? = null
+    internal var evaluationDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -224,14 +237,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         // Collect both input values and angle mode to provide live, reactive calculation previews
+        // using lazy Constructive Real (CR) evaluation and non-blocking background dispatch when heavy.
         viewModelScope.launch {
             combine(_inputState, _isRadMode) { currentInput, isRad ->
                 Pair(currentInput, isRad)
-            }.collect { (currentInput, isRad) ->
+            }.collectLatest { (currentInput, isRad) ->
                 if (currentInput.isEmpty()) {
+                    _lastPreviewCR = null
                     _lastPreviewValue.value = null
                     setResultPreview("")
-                    return@collect
+                    return@collectLatest
                 }
                 try {
                     // Support live preview for open parentheses, auto-balance for partial strings
@@ -246,16 +261,22 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     val isSingleNumber = ExpressionParser.isSingleNumericLiteral(parseInput)
                     val isSingleConstant = parseInput == "π" || parseInput == "e" || parseInput == "E"
                     if (isSingleNumber || isSingleConstant) {
+                        _lastPreviewCR = null
                         _lastPreviewValue.value = null
                         setResultPreview("")
-                        return@collect
+                        return@collectLatest
                     }
 
-                    val parser = ExpressionParser(isRad)
-                    val rawResult = parser.evaluateBigDecimal(parseInput)
-                    _lastPreviewValue.value = rawResult
-                    setResultPreview(formatResultForTarget(rawResult, isPreview = true))
+                    val evalResult = evaluateExpressionForTarget(parseInput, isRad, isPreview = true)
+                    _lastPreviewCR = evalResult.crResult
+                    _lastPreviewValue.value = evalResult.compactValue
+                    setResultPreview(evalResult.formatted)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: CR.AbortedException) {
+                    ensureActive()
                 } catch (e: Throwable) {
+                    _lastPreviewCR = null
                     _lastPreviewValue.value = null
                     if (e is ArithmeticException) {
                         setErrorPreview(e)
@@ -268,11 +289,51 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private data class EvaluatedDisplayBundle(
+        val crResult: ConstructiveResult,
+        val compactValue: BigDecimal,
+        val formatted: String
+    )
+
+    private suspend fun evaluateExpressionForTarget(
+        expr: String,
+        isRad: Boolean,
+        isPreview: Boolean
+    ): EvaluatedDisplayBundle {
+        return if (ExpressionParser.isHeavyExpression(expr)) {
+            withContext(evaluationDispatcher) {
+                runInterruptible {
+                    evaluateSyncBundle(expr, isRad, isPreview)
+                }
+            }
+        } else {
+            evaluateSyncBundle(expr, isRad, isPreview)
+        }
+    }
+
+    private fun evaluateSyncBundle(
+        expr: String,
+        isRad: Boolean,
+        isPreview: Boolean
+    ): EvaluatedDisplayBundle {
+        val parser = ExpressionParser(isRad)
+        val crResult = parser.evaluateCRResult(expr)
+        val compactValue = crResult.toBigDecimal()
+        val formatted = formatResultForTarget(compactValue, isPreview = isPreview)
+        return EvaluatedDisplayBundle(crResult, compactValue, formatted)
+    }
+
     private fun updateInputField(
         newText: String,
         newCursor: Int = newText.length,
         evaluated: Boolean = false
     ) {
+        if (!evaluated) {
+            pendingEqualsJob?.cancel()
+            pendingEqualsJob = null
+            _lastEvaluatedCR = null
+            _lastEvaluatedValue.value = null
+        }
         val clamped = newCursor.coerceIn(0, newText.length)
         val snappedCursor = snapCursorOutOfFunctionTokens(newText, clamped)
         _inputFieldState.value = TextFieldValue(
@@ -282,9 +343,6 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         _inputState.value = newText
         _isResultState.value = evaluated
         _isCursorVisible.value = !evaluated
-        if (!evaluated) {
-            _lastEvaluatedValue.value = null
-        }
     }
 
     /**
@@ -424,6 +482,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
         when (key) {
             "AC" -> {
+                pendingEqualsJob?.cancel()
+                pendingEqualsJob = null
+                _lastPreviewCR = null
                 _lastPreviewValue.value = null
                 updateInputField("", 0)
                 setResultPreview("")
@@ -469,37 +530,35 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     evalInput += ")".repeat(openCount - closeCount)
                 }
 
-                try {
-                    val parser = ExpressionParser(_isRadMode.value)
-                    val rawResult = parser.evaluateBigDecimal(evalInput)
-                    val formattedResult = formatResultForTarget(rawResult, isPreview = false)
+                pendingEqualsJob?.cancel()
+                pendingEqualsJob = null
+                val radMode = _isRadMode.value
 
-                    val isTrivial = current == formattedResult ||
-                        (!current.contains('e', ignoreCase = true) && ExpressionParser.isSingleNumericLiteral(current))
-                    if (!isTrivial) {
-                        viewModelScope.launch {
-                            try {
-                                repository.insert(
-                                    HistoryEntry(
-                                        expression = evalInput,
-                                        result = formattedResult
-                                    )
-                                )
-                            } catch (t: Throwable) {
-                                t.printStackTrace()
+                if (ExpressionParser.isHeavyExpression(evalInput)) {
+                    pendingEqualsJob = viewModelScope.launch {
+                        try {
+                            val bundle = withContext(evaluationDispatcher) {
+                                runInterruptible {
+                                    evaluateSyncBundle(evalInput, radMode, isPreview = false)
+                                }
                             }
+                            applyEqualsSuccess(current, evalInput, bundle)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: CR.AbortedException) {
+                            ensureActive()
+                        } catch (e: Throwable) {
+                            applyEqualsFailure(e)
                         }
                     }
+                    return
+                }
 
-                    _lastEvaluatedValue.value = rawResult
-                    _lastPreviewValue.value = null
-                    updateInputField(formattedResult, formattedResult.length, evaluated = true)
-                    setResultPreview("")
+                try {
+                    val bundle = evaluateSyncBundle(evalInput, radMode, isPreview = false)
+                    applyEqualsSuccess(current, evalInput, bundle)
                 } catch (e: Throwable) {
-                    _lastEvaluatedValue.value = null
-                    _isResultState.value = false
-                    _isCursorVisible.value = true
-                    setErrorPreview(e)
+                    applyEqualsFailure(e)
                 }
                 return
             }
@@ -651,6 +710,48 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private fun isFreshStartKey(key: String): Boolean {
         if (key.length == 1 && key[0].isDigit()) return true
         return key in FRESH_START_NON_DIGIT_KEYS
+    }
+
+    private fun applyEqualsSuccess(
+        originalInput: String,
+        evalInput: String,
+        bundle: EvaluatedDisplayBundle
+    ) {
+        val rawResult = bundle.compactValue
+        val formattedResult = bundle.formatted
+
+        val isTrivial = originalInput == formattedResult ||
+            (!originalInput.contains('e', ignoreCase = true) &&
+                ExpressionParser.isSingleNumericLiteral(originalInput))
+        if (!isTrivial) {
+            viewModelScope.launch {
+                try {
+                    repository.insert(
+                        HistoryEntry(
+                            expression = evalInput,
+                            result = formattedResult
+                        )
+                    )
+                } catch (t: Throwable) {
+                    t.printStackTrace()
+                }
+            }
+        }
+
+        _lastEvaluatedCR = bundle.crResult
+        _lastEvaluatedValue.value = rawResult
+        _lastPreviewCR = null
+        _lastPreviewValue.value = null
+        updateInputField(formattedResult, formattedResult.length, evaluated = true)
+        setResultPreview("")
+    }
+
+    private fun applyEqualsFailure(e: Throwable) {
+        _lastEvaluatedCR = null
+        _lastEvaluatedValue.value = null
+        _isResultState.value = false
+        _isCursorVisible.value = true
+        setErrorPreview(e)
     }
 
     private fun isOperator(char: Char): Boolean {

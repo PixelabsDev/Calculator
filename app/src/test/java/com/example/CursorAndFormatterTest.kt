@@ -1493,4 +1493,76 @@ class CursorAndFormatterTest {
             Locale.setDefault(prevLocale)
         }
     }
+
+    @Test
+    fun constructiveReals_heavyExpressionEvaluatesOffUiThreadWithoutFreezing_andFormatsOneThirdCleanly() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            val dao = AppDatabase.getDatabase(application).historyDao()
+            runBlocking { dao.deleteAllHistory() }
+
+            composeTestRule.setContent {
+                MyApplicationTheme {
+                    CalculatorAppScreen(viewModel = viewModel)
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // Heavy expression evaluates on background coroutine cleanly: (10^99999+1)-10^99999 == 1
+            assertTrue(ExpressionParser.isHeavyExpression("(10^99999+1)-10^99999"))
+            viewModel.setInput("(10^99999+1)-10^99999")
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                viewModel.resultState.value == "1"
+            }
+            assertEquals("1", viewModel.resultState.value)
+
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                viewModel.isResultState.value && viewModel.inputState.value == "1"
+            }
+            assertEquals("1", viewModel.inputState.value)
+            composeTestRule.waitUntil(timeoutMillis = 3000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                runBlocking {
+                    dao.getAllHistory().first().any {
+                        it.expression == "(10^99999+1)-10^99999" && it.result == "1"
+                    }
+                }
+            }
+
+            // 1÷3 formats lazily to display precision without freezing UI
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.setInput("1÷3")
+            composeTestRule.waitForIdle()
+            assertTrue(viewModel.resultState.value.startsWith("0.3333333333"))
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitForIdle()
+            assertTrue(viewModel.inputState.value.startsWith("0.3333333333"))
+            composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertIsDisplayed()
+
+            // Power exceeding exponent / safe bit threshold cleanly shows "Value too large"
+            val expectedTooLarge = application.getString(R.string.error_value_too_large)
+            viewModel.handleKeyPress("AC")
+            composeTestRule.waitForIdle()
+            viewModel.setInput("(10^100000+1)-10^100000")
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                viewModel.resultState.value == expectedTooLarge
+            }
+            assertEquals(expectedTooLarge, viewModel.resultState.value)
+
+            composeTestRule.onNodeWithTag("btn_=").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                viewModel.errorResId.value == R.string.error_value_too_large
+            }
+            assertEquals(expectedTooLarge, viewModel.resultState.value)
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+    }
 }

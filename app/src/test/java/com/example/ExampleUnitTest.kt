@@ -224,4 +224,127 @@ class ExampleUnitTest {
             parser.evaluateBigDecimal("5e+")
         }
     }
+
+    @Test
+    fun constructiveReals_eliminatesCatastrophicCancellationAndSupportsLazyToStringFloatRep() {
+        val parserRad = ExpressionParser(isRadMode = true)
+        val parserDeg = ExpressionParser(isRadMode = false)
+
+        // Exact elimination of catastrophic cancellation: (10^99999 + 1) - 10^99999 == 1
+        val hugeCancelCR = parserRad.evaluateCR("(10^99999 + 1) - 10^99999")
+        val hugeCancelRep = hugeCancelCR.toStringFloatRep(15, 10, -120)
+        assertEquals(1, hugeCancelRep.sign)
+        assertEquals("100000000000000", hugeCancelRep.mantissa)
+        assertEquals(1, hugeCancelRep.exponent)
+        assertEquals(0, BigDecimal.ONE.compareTo(parserRad.evaluateBigDecimal("(10^99999 + 1) - 10^99999")))
+
+        // Elimination of cancellation across irrational square roots & transcendentals
+        assertEquals(
+            0,
+            BigDecimal.ONE.compareTo(
+                parserRad.evaluateBigDecimal("(10^1000×√(2)+1)-10^1000×√(2)")
+                    .round(MathContext.DECIMAL128)
+            )
+        )
+        assertEquals(
+            0,
+            BigDecimal.ONE.compareTo(
+                parserRad.evaluateBigDecimal("(e^100+1)-e^100")
+                    .round(MathContext.DECIMAL128)
+            )
+        )
+
+        // Lazy evaluation of 10^99999 via toStringFloatRep without building a 100k-char decimal string
+        val hugePowRep = parserRad.evaluateCR("10^99999").toStringFloatRep(10, 10, -120)
+        assertEquals(1, hugePowRep.sign)
+        assertEquals("1000000000", hugePowRep.mantissa)
+        assertEquals(100000, hugePowRep.exponent)
+
+        // Repeating decimal 1/3 formatted via toStringFloatRep
+        val oneThirdRep = parserRad.evaluateCR("1÷3").toStringFloatRep(12, 10, -120)
+        assertEquals(1, oneThirdRep.sign)
+        assertEquals("333333333333", oneThirdRep.mantissa)
+        assertEquals(0, oneThirdRep.exponent)
+
+        // Trigonometric identities & inverse functions via UnaryCRFunction
+        assertEquals(
+            0,
+            BigDecimal.ONE.compareTo(
+                parserRad.evaluateBigDecimal("sin(0.7)^2+cos(0.7)^2").round(MathContext.DECIMAL128)
+            )
+        )
+        assertEquals(
+            0,
+            BigDecimal.ONE.compareTo(
+                parserDeg.evaluateBigDecimal("sin(37)^2+cos(37)^2").round(MathContext.DECIMAL128)
+            )
+        )
+        assertEquals(
+            0,
+            BigDecimal("0.5").compareTo(
+                parserRad.evaluateBigDecimal("atan(tan(0.5))").round(MathContext.DECIMAL128)
+            )
+        )
+
+        // Exact zero/domain boundary protections inside CR graph evaluation
+        assertEquals(
+            MathErrorType.DIVIDE_BY_ZERO,
+            assertThrows(CalculatorMathException::class.java) {
+                parserRad.evaluateBigDecimal("5÷(2-2)")
+            }.errorType
+        )
+        assertEquals(
+            MathErrorType.UNDEFINED,
+            assertThrows(CalculatorMathException::class.java) {
+                parserRad.evaluateBigDecimal("ln(0)")
+            }.errorType
+        )
+        assertEquals(
+            MathErrorType.UNDEFINED,
+            assertThrows(CalculatorMathException::class.java) {
+                parserRad.evaluateBigDecimal("ln(-5)")
+            }.errorType
+        )
+        assertEquals(
+            MathErrorType.UNDEFINED,
+            assertThrows(CalculatorMathException::class.java) {
+                parserRad.evaluateBigDecimal("√(2-3)")
+            }.errorType
+        )
+    }
+
+    @Test
+    fun constructiveReals_enforcesExponentAndSafeBitLimitsWithoutLossyFallback() {
+        val parserRad = ExpressionParser(isRadMode = true)
+
+        // Exponents > 99,999 or exceeding MAX_CR_SAFE_BITS must immediately throw VALUE_TOO_LARGE
+        // rather than falling back to lossy Double estimates or outputting inaccurate cancellations
+        val overflowExpressions = listOf(
+            "10^100000",
+            "(10^100000+1)-10^100000",
+            "10^500000",
+            "(10^500000+1)-10^500000",
+            "2^100000",
+            "2^999999999",
+            "10^(-100000)",
+            "10^99999.5",
+            "(10^99999)^2",
+            "10^99999×10^99999",
+            "e^99999",
+            "(1+1e-20)^(10^400)"
+        )
+        for (expr in overflowExpressions) {
+            val ex = assertThrows("Expected VALUE_TOO_LARGE for $expr", CalculatorMathException::class.java) {
+                parserRad.evaluateBigDecimal(expr)
+            }
+            assertEquals("Wrong errorType for $expr", MathErrorType.VALUE_TOO_LARGE, ex.errorType)
+        }
+
+        // Exact post-cancellation values remain usable in chained powers, factorials, and multiplications
+        assertEquals(0, BigDecimal("32").compareTo(parserRad.evaluateBigDecimal("((10^99999+2)-10^99999)^5")))
+        assertEquals(0, BigDecimal("120").compareTo(parserRad.evaluateBigDecimal("((10^99999+5)-10^99999)!")))
+        assertEquals(0, BigDecimal("32").compareTo(parserRad.evaluateBigDecimal("2^((10^99999+5)-10^99999)")))
+        val negCancel = parserRad.evaluateBigDecimal("10^(-99999)×10^99999").round(MathContext.DECIMAL128)
+        assertEquals(0, BigDecimal.ONE.compareTo(negCancel))
+    }
 }
