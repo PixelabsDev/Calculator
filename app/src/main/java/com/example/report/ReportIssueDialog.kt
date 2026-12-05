@@ -7,8 +7,8 @@ import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,10 +56,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -85,14 +91,39 @@ fun ReportIssueDialog(
     val submitState by viewModel.reportSubmitState.collectAsState()
     val isRadMode by viewModel.isRadMode.collectAsState()
 
+    val bugLabel = stringResource(R.string.feedback_type_bug)
+    val calculationLabel = stringResource(R.string.feedback_type_calculation)
+    val suggestionLabel = stringResource(R.string.feedback_type_suggestion)
+    val generalLabel = stringResource(R.string.feedback_type_general)
+
     val categories = listOf(
-        "🐛 ${stringResource(R.string.feedback_type_bug)}",
-        "🧮 ${stringResource(R.string.feedback_type_calculation)}",
-        "💡 ${stringResource(R.string.feedback_type_suggestion)}",
-        "💬 ${stringResource(R.string.feedback_type_general)}"
+        FeedbackCategoryOption(
+            label = bugLabel,
+            icon = FeedbackTypeIcons.BugReport,
+            payloadValue = "🐛 $bugLabel",
+            testTag = "feedback_chip_bug"
+        ),
+        FeedbackCategoryOption(
+            label = calculationLabel,
+            icon = FeedbackTypeIcons.Calculate,
+            payloadValue = "🧮 $calculationLabel",
+            testTag = "feedback_chip_calculation"
+        ),
+        FeedbackCategoryOption(
+            label = suggestionLabel,
+            icon = FeedbackTypeIcons.Lightbulb,
+            payloadValue = "💡 $suggestionLabel",
+            testTag = "feedback_chip_suggestion"
+        ),
+        FeedbackCategoryOption(
+            label = generalLabel,
+            icon = FeedbackTypeIcons.RateReview,
+            payloadValue = "💬 $generalLabel",
+            testTag = "feedback_chip_general"
+        )
     )
     var selectedCategoryIndex by remember { mutableStateOf(0) }
-    val selectedCategory = categories[selectedCategoryIndex]
+    val selectedCategory = categories[selectedCategoryIndex].payloadValue
 
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -643,9 +674,66 @@ private fun ErrorCard(
     }
 }
 
+private data class FeedbackCategoryOption(
+    val label: String,
+    val icon: ImageVector,
+    val payloadValue: String,
+    val testTag: String
+)
+
+private object FeedbackTypeIcons {
+    val BugReport: ImageVector by lazy {
+        roundedMaterialIcon(
+            name = "Rounded.BugReport",
+            "M19 8h-1.81c-.45-.78-1.07-1.45-1.82-1.96l.93-.93c.39-.39.39-1.02 0-1.41-.39-.39-1.02-.39-1.41 0l-1.47 1.47C12.96 5.06 12.49 5 12 5s-.96.06-1.41.17L9.11 3.7c-.39-.39-1.02-.39-1.41 0-.39.39-.39 1.02 0 1.41l.92.93C7.88 6.55 7.26 7.22 6.81 8H5c-.55 0-1 .45-1 1s.45 1 1 1h1.09c-.05.33-.09.66-.09 1v1H5c-.55 0-1 .45-1 1s.45 1 1 1h1v1c0 .34.04.67.09 1H5c-.55 0-1 .45-1 1s.45 1 1 1h1.81c1.04 1.79 2.97 3 5.19 3s4.15-1.21 5.19-3H19c.55 0 1-.45 1-1s-.45-1-1-1h-1.09c.05-.33.09-.66.09-1v-1h1c.55 0 1-.45 1-1s-.45-1-1-1h-1v-1c0-.34-.04-.67-.09-1H19c.55 0 1-.45 1-1s-.45-1-1-1zm-6 8h-2c-.55 0-1-.45-1-1s.45-1 1-1h2c.55 0 1 .45 1 1s-.45 1-1 1zm0-4h-2c-.55 0-1-.45-1-1s.45-1 1-1h2c.55 0 1 .45 1 1s-.45 1-1 1z"
+        )
+    }
+
+    val Calculate: ImageVector by lazy {
+        roundedMaterialIcon(
+            name = "Rounded.Calculate",
+            "M19,3H5C3.9,3,3,3.9,3,5v14c0,1.1,0.9,2,2,2h14c1.1,0,2-0.9,2-2V5C21,3.9,20.1,3,19,3z M13.56,6.53L13.56,6.53 c0.29-0.29,0.77-0.29,1.06,0l0.88,0.88l0.88-0.88c0.29-0.29,0.77-0.29,1.06,0l0,0c0.29,0.29,0.29,0.77,0,1.06l-0.88,0.88l0.88,0.88 c0.29,0.29,0.29,0.77,0,1.06v0c-0.29,0.29-0.77,0.29-1.06,0L15.5,9.54l-0.88,0.88c-0.29,0.29-0.77,0.29-1.06,0l0,0 c-0.29-0.29-0.29-0.77,0-1.06l0.88-0.88l-0.88-0.88C13.26,7.3,13.26,6.82,13.56,6.53z M7,7.72h3.5c0.41,0,0.75,0.34,0.75,0.75v0 c0,0.41-0.34,0.75-0.75,0.75H7c-0.41,0-0.75-0.34-0.75-0.75v0C6.25,8.06,6.59,7.72,7,7.72z M10.75,16H9.5v1.25 C9.5,17.66,9.16,18,8.75,18h0C8.34,18,8,17.66,8,17.25V16H6.75C6.34,16,6,15.66,6,15.25v0c0-0.41,0.34-0.75,0.75-0.75H8v-1.25 c0-0.41,0.34-0.75,0.75-0.75h0c0.41,0,0.75,0.34,0.75,0.75v1.25h1.25c0.41,0,0.75,0.34,0.75,0.75v0C11.5,15.66,11.16,16,10.75,16z M17.25,17.25h-3.5c-0.41,0-0.75-0.34-0.75-0.75l0,0c0-0.41,0.34-0.75,0.75-0.75h3.5c0.41,0,0.75,0.34,0.75,0.75l0,0 C18,16.91,17.66,17.25,17.25,17.25z M17.25,14.75h-3.5C13.34,14.75,13,14.41,13,14v0c0-0.41,0.34-0.75,0.75-0.75h3.5 c0.41,0,0.75,0.34,0.75,0.75v0C18,14.41,17.66,14.75,17.25,14.75z"
+        )
+    }
+
+    val Lightbulb: ImageVector by lazy {
+        roundedMaterialIcon(
+            name = "Rounded.Lightbulb",
+            "M12,22c1.1,0,2-0.9,2-2h-4C10,21.1,10.9,22,12,22z",
+            "M9,19h6c0.55,0,1-0.45,1-1v0c0-0.55-0.45-1-1-1H9c-0.55,0-1,0.45-1,1v0C8,18.55,8.45,19,9,19z",
+            "M12,2C7.86,2,4.5,5.36,4.5,9.5c0,3.82,2.66,5.86,3.77,6.5h7.46c1.11-0.64,3.77-2.68,3.77-6.5C19.5,5.36,16.14,2,12,2z"
+        )
+    }
+
+    val RateReview: ImageVector by lazy {
+        roundedMaterialIcon(
+            name = "Rounded.RateReview",
+            "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 14v-2.47l6.88-6.88c.2-.2.51-.2.71 0l1.77 1.77c.2.2.2.51 0 .71L8.47 14H6zm11 0h-6.5l2-2H17c.55 0 1 .45 1 1s-.45 1-1 1z"
+        )
+    }
+}
+
+private fun roundedMaterialIcon(name: String, vararg paths: String): ImageVector {
+    return ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        val fillBrush = SolidColor(Color.Black)
+        for (pathData in paths) {
+            addPath(
+                pathData = PathParser().parsePathString(pathData).toNodes(),
+                fill = fillBrush
+            )
+        }
+    }.build()
+}
+
 @Composable
 private fun CategoryChipGrid(
-    categories: List<String>,
+    categories: List<FeedbackCategoryOption>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     accentColor: Color,
@@ -661,73 +749,87 @@ private fun CategoryChipGrid(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            for (i in 0..1) {
-                val cat = categories[i]
-                val isSelected = selectedIndex == i
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSelected) chipSelectedBg else chipUnselectedBg)
-                        .border(
-                            width = if (isSelected) 1.5.dp else 0.5.dp,
-                            color = if (isSelected) accentColor else inputBorder.copy(alpha = 0.4f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable { onSelect(i) }
-                        .padding(vertical = if (compact) 7.dp else 9.dp, horizontal = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = cat,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) selectedChipTextColor else textColor,
-                            fontSize = if (compact) 11.sp else 12.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+        categories.indices.chunked(2).forEach { rowIndices ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (index in rowIndices) {
+                    FeedbackCategoryChip(
+                        option = categories[index],
+                        isSelected = selectedIndex == index,
+                        onClick = { onSelect(index) },
+                        accentColor = accentColor,
+                        chipSelectedBg = chipSelectedBg,
+                        chipUnselectedBg = chipUnselectedBg,
+                        selectedTextColor = selectedChipTextColor,
+                        unselectedTextColor = textColor,
+                        inputBorder = inputBorder,
+                        compact = compact,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FeedbackCategoryChip(
+    option: FeedbackCategoryOption,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    accentColor: Color,
+    chipSelectedBg: Color,
+    chipUnselectedBg: Color,
+    selectedTextColor: Color,
+    unselectedTextColor: Color,
+    inputBorder: Color,
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val contentColor = if (isSelected) selectedTextColor else unselectedTextColor
+    Surface(
+        selected = isSelected,
+        onClick = onClick,
+        modifier = modifier
+            .semantics { role = Role.RadioButton }
+            .testTag(option.testTag),
+        shape = RoundedCornerShape(8.dp),
+        color = if (isSelected) chipSelectedBg else chipUnselectedBg,
+        contentColor = contentColor,
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 0.5.dp,
+            color = if (isSelected) accentColor else inputBorder.copy(alpha = 0.4f)
+        )
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    vertical = if (compact) 7.dp else 9.dp,
+                    horizontal = if (compact) 6.dp else 8.dp
+                ),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            for (i in 2..3) {
-                val cat = categories[i]
-                val isSelected = selectedIndex == i
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isSelected) chipSelectedBg else chipUnselectedBg)
-                        .border(
-                            width = if (isSelected) 1.5.dp else 0.5.dp,
-                            color = if (isSelected) accentColor else inputBorder.copy(alpha = 0.4f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable { onSelect(i) }
-                        .padding(vertical = if (compact) 7.dp else 9.dp, horizontal = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = cat,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) selectedChipTextColor else textColor,
-                            fontSize = if (compact) 11.sp else 12.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            Icon(
+                imageVector = option.icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = contentColor
+            )
+            Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
+            Text(
+                text = option.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    fontSize = if (compact) 11.sp else 12.sp
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1009,7 +1111,7 @@ private fun ActionButtons(
                     .height(38.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("✉️ ${stringResource(R.string.feedback_btn_email)}", maxLines = 1, fontSize = 12.sp)
+                Text(stringResource(R.string.feedback_btn_email), maxLines = 1, fontSize = 12.sp)
             }
 
             OutlinedButton(
@@ -1019,7 +1121,7 @@ private fun ActionButtons(
                     .height(38.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("📋 ${stringResource(R.string.feedback_btn_copy)}", maxLines = 1, fontSize = 12.sp)
+                Text(stringResource(R.string.feedback_btn_copy), maxLines = 1, fontSize = 12.sp)
             }
         }
     }
