@@ -1,6 +1,13 @@
 package com.example
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -16,6 +23,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.calculator.CalculatorViewModel
+import com.example.calculator.ThemeMode
 import com.example.data.AppDatabase
 import com.example.data.HistoryEntry
 import com.example.report.EmailValidator
@@ -34,6 +42,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /**
  * Comprehensive End-to-End Jetpack Compose UI & Accessibility Test Suite.
@@ -361,5 +371,106 @@ class CalculatorUiTest {
             "Few history items must anchor near the bottom above handle (newestBottom=${newestBounds.bottom}, handleTop=${handleBounds.top}, listTop=${listBounds.top})",
             (handleBounds.top - newestBounds.bottom) < 120f
         )
+    }
+
+    private fun colorsApproxEqual(a: Color, b: Color, tolerance: Float = 0.03f): Boolean {
+        return abs(a.red - b.red) <= tolerance &&
+            abs(a.green - b.green) <= tolerance &&
+            abs(a.blue - b.blue) <= tolerance
+    }
+
+    private fun assertBackspaceMatchesNumberColors(operatorTag: String) {
+        var numberBg = Color.Unspecified
+        var numberTxt = Color.Unspecified
+        var operatorBg = Color.Unspecified
+        var equalsBg = Color.Unspecified
+        var rootView: View? = null
+
+        composeTestRule.setContent {
+            val isDark = when (viewModel.themeMode.value) {
+                ThemeMode.LIGHT -> false
+                else -> true
+            }
+            MyApplicationTheme(darkTheme = isDark) {
+                val cs = MaterialTheme.colorScheme
+                numberBg = cs.surfaceContainerHigh
+                numberTxt = cs.onSurface
+                operatorBg = cs.tertiaryContainer
+                equalsBg = cs.primaryContainer
+                rootView = LocalView.current
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val zeroBounds: Rect = composeTestRule.onNodeWithTag("btn_0").fetchSemanticsNode().boundsInRoot
+        val backBounds: Rect = composeTestRule.onNodeWithTag("btn_backspace").fetchSemanticsNode().boundsInRoot
+        val opBounds: Rect = composeTestRule.onNodeWithTag(operatorTag).fetchSemanticsNode().boundsInRoot
+        val eqBounds: Rect = composeTestRule.onNodeWithTag("btn_=").fetchSemanticsNode().boundsInRoot
+
+        val bitmap = composeTestRule.runOnIdle {
+            val host = checkNotNull(rootView) { "Root view was not attached" }
+            Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888).also { bmp ->
+                host.draw(Canvas(bmp))
+            }
+        }
+
+        fun sampleBg(bounds: Rect): Color {
+            val sx = ((bounds.left + bounds.right) * 0.5f).toInt().coerceIn(0, bitmap.width - 1)
+            val sy = (bounds.top + bounds.height * 0.15f).toInt().coerceIn(0, bitmap.height - 1)
+            return Color(bitmap.getPixel(sx, sy))
+        }
+
+        val zeroBgSample = sampleBg(zeroBounds)
+        val backBgSample = sampleBg(backBounds)
+        val opBgSample = sampleBg(opBounds)
+        val eqBgSample = sampleBg(eqBounds)
+
+        assertTrue("Expected btn_0 background ($zeroBgSample) to match surfaceContainerHigh ($numberBg)", colorsApproxEqual(zeroBgSample, numberBg))
+        assertTrue("Expected btn_backspace background ($backBgSample) to match number key surfaceContainerHigh ($numberBg)", colorsApproxEqual(backBgSample, numberBg))
+        assertFalse("Expected btn_backspace background ($backBgSample) not to match operator tertiaryContainer ($operatorBg)", colorsApproxEqual(backBgSample, operatorBg))
+        assertTrue("Expected $operatorTag background ($opBgSample) to stay tertiaryContainer ($operatorBg)", colorsApproxEqual(opBgSample, operatorBg))
+        assertTrue("Expected btn_= background ($eqBgSample) to stay primaryContainer ($equalsBg)", colorsApproxEqual(eqBgSample, equalsBg))
+
+        // Verify BackspaceIcon stroke renders in numberBtnTxt (onSurface) inside central bounds
+        var hasNumberTxtPixel = false
+        val minX = (backBounds.left + backBounds.width * 0.25f).toInt().coerceIn(0, bitmap.width - 1)
+        val maxX = (backBounds.left + backBounds.width * 0.75f).toInt().coerceIn(0, bitmap.width - 1)
+        val minY = (backBounds.top + backBounds.height * 0.25f).toInt().coerceIn(0, bitmap.height - 1)
+        val maxY = (backBounds.top + backBounds.height * 0.75f).toInt().coerceIn(0, bitmap.height - 1)
+        for (y in minY..maxY) {
+            for (x in minX..maxX) {
+                if (colorsApproxEqual(Color(bitmap.getPixel(x, y)), numberTxt, tolerance = 0.06f)) {
+                    hasNumberTxtPixel = true
+                    break
+                }
+            }
+            if (hasNumberTxtPixel) break
+        }
+        assertTrue("Expected btn_backspace icon stroke to use number key onSurface ($numberTxt)", hasNumberTxtPixel)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [34])
+    fun testPortraitBackspace_usesNumberKeyColorsInDarkAndLightThemes() {
+        viewModel.setThemeMode(ThemeMode.DARK)
+        assertBackspaceMatchesNumberColors(operatorTag = "btn_+")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [34])
+    fun testPortraitBackspace_lightTheme_usesNumberKeyColors() {
+        viewModel.setThemeMode(ThemeMode.LIGHT)
+        assertBackspaceMatchesNumberColors(operatorTag = "btn_+")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w840dp-h390dp-land", sdk = [34])
+    fun testLandscapeBackspace_usesNumberKeyColors() {
+        viewModel.setThemeMode(ThemeMode.DARK)
+        assertBackspaceMatchesNumberColors(operatorTag = "btn_÷")
     }
 }
