@@ -1220,7 +1220,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                         scaleY = backspaceScale
                                     }
                                     .clip(CircleShape)
-                                    .background(operatorBtnBg)
+                                    .background(numberBtnBg)
                                     .clickable(
                                         interactionSource = backspaceInteraction,
                                         indication = ripple(bounded = true)
@@ -1232,7 +1232,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     .testTag("btn_backspace"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                BackspaceIcon(color = operatorBtnTxt)
+                                BackspaceIcon(color = numberBtnTxt)
                             }
 
                             KeypadButton(
@@ -2884,7 +2884,7 @@ fun LandscapeCalculatorLayout(
                                         scaleY = backspaceScale
                                     }
                                     .clip(btnShape)
-                                    .background(operatorBtnBg)
+                                    .background(numberBtnBg)
                                     .clickable(
                                         interactionSource = backspaceInteraction,
                                         indication = ripple(bounded = true)
@@ -2896,7 +2896,7 @@ fun LandscapeCalculatorLayout(
                                     .testTag("btn_backspace"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                BackspaceIcon(color = operatorBtnTxt)
+                                BackspaceIcon(color = numberBtnTxt)
                             }
 
                             KeypadButton(
