@@ -1,11 +1,15 @@
 package com.example
 
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -343,5 +347,80 @@ class ReportFeedbackTest {
         composeTestRule.onNodeWithTag("report_desc_input").performScrollTo().performTextReplacement("Landscape ok")
         composeTestRule.onNodeWithTag("report_desc_counter", useUnmergedTree = true).assertTextEquals("12/1000")
         composeTestRule.onNodeWithTag("submit_report_button").performScrollTo().assertIsEnabled()
+
+        // Landscape chips also display emoji-free labels cleanly with selection state
+        composeTestRule.onNodeWithTag("feedback_chip_bug").assertTextEquals("Bug Report").assertIsSelected()
+        composeTestRule.onNodeWithTag("feedback_chip_calculation").assertTextEquals("Calculation").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("feedback_chip_suggestion").assertTextEquals("Suggestion").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("feedback_chip_general").assertTextEquals("Feedback").assertIsNotSelected()
+    }
+
+    @Test
+    fun reportIssueDialog_categoryChips_renderVectorIconsWithoutEmojisAndPreserveBackendCategoryPayload() {
+        val prevLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            composeTestRule.setContent {
+                MyApplicationTheme {
+                    ReportIssueDialog(
+                        viewModel = viewModel,
+                        onDismiss = {},
+                        isDark = false
+                    )
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // Header circular message icon stays intact
+            composeTestRule.onNodeWithText("💬").assertIsDisplayed()
+
+            // All 4 chips render clean emoji-free labels with proper selection state
+            composeTestRule.onNodeWithTag("feedback_chip_bug")
+                .assertIsDisplayed()
+                .assertTextEquals("Bug Report")
+                .assertIsSelected()
+            composeTestRule.onNodeWithTag("feedback_chip_calculation")
+                .assertIsDisplayed()
+                .assertTextEquals("Calculation")
+                .assertIsNotSelected()
+            composeTestRule.onNodeWithTag("feedback_chip_suggestion")
+                .assertIsDisplayed()
+                .assertTextEquals("Suggestion")
+                .assertIsNotSelected()
+            composeTestRule.onNodeWithTag("feedback_chip_general")
+                .assertIsDisplayed()
+                .assertTextEquals("Feedback")
+                .assertIsNotSelected()
+
+            // Verify emoji characters are absent from chip labels
+            composeTestRule.onNodeWithText("🐛 Bug Report").assertDoesNotExist()
+            composeTestRule.onNodeWithText("🧮 Calculation").assertDoesNotExist()
+            composeTestRule.onNodeWithText("💡 Suggestion").assertDoesNotExist()
+            composeTestRule.onNodeWithText("💬 Feedback").assertDoesNotExist()
+
+            // Select "Calculation" chip and verify selection + preserved backend category string
+            composeTestRule.onNodeWithTag("feedback_chip_calculation").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("feedback_chip_calculation").assertIsSelected()
+            composeTestRule.onNodeWithTag("feedback_chip_bug").assertIsNotSelected()
+
+            composeTestRule.onNodeWithText(application.getString(R.string.feedback_btn_email))
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeTestRule.onNodeWithText("✉️ ${application.getString(R.string.feedback_btn_email)}").assertDoesNotExist()
+            composeTestRule.onNodeWithText("📋 ${application.getString(R.string.feedback_btn_copy)}").assertDoesNotExist()
+
+            composeTestRule.onNodeWithTag("report_desc_input").performScrollTo().performTextReplacement("Valid calculation check")
+            composeTestRule.onNodeWithText(application.getString(R.string.feedback_btn_copy))
+                .performScrollTo()
+                .performClick()
+            composeTestRule.waitForIdle()
+
+            val clipboard = application.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+            assertTrue("Expected preserved category payload in copied/submitted report: $copied", copied.contains("Type: 🧮 Calculation"))
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
     }
 }
