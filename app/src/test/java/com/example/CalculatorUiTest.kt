@@ -379,6 +379,39 @@ class CalculatorUiTest {
             abs(a.blue - b.blue) <= tolerance
     }
 
+    private fun captureRootBitmap(rootView: View?): Bitmap = composeTestRule.runOnIdle {
+        val host = checkNotNull(rootView) { "Root view was not attached" }
+        Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888).also { bmp ->
+            host.draw(Canvas(bmp))
+        }
+    }
+
+    private fun sampleButtonBg(bitmap: Bitmap, bounds: Rect): Color {
+        val sx = ((bounds.left + bounds.right) * 0.5f).toInt().coerceIn(0, bitmap.width - 1)
+        val sy = (bounds.top + bounds.height * 0.15f).toInt().coerceIn(0, bitmap.height - 1)
+        return Color(bitmap.getPixel(sx, sy))
+    }
+
+    private fun hasForegroundStrokePixel(
+        bitmap: Bitmap,
+        bounds: Rect,
+        targetColor: Color,
+        tolerance: Float = 0.06f
+    ): Boolean {
+        val minX = (bounds.left + bounds.width * 0.20f).toInt().coerceIn(0, bitmap.width - 1)
+        val maxX = (bounds.left + bounds.width * 0.80f).toInt().coerceIn(0, bitmap.width - 1)
+        val minY = (bounds.top + bounds.height * 0.20f).toInt().coerceIn(0, bitmap.height - 1)
+        val maxY = (bounds.top + bounds.height * 0.80f).toInt().coerceIn(0, bitmap.height - 1)
+        for (y in minY..maxY) {
+            for (x in minX..maxX) {
+                if (colorsApproxEqual(Color(bitmap.getPixel(x, y)), targetColor, tolerance)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private fun assertBackspaceMatchesNumberColors(operatorTag: String) {
         var numberBg = Color.Unspecified
         var numberTxt = Color.Unspecified
@@ -395,7 +428,7 @@ class CalculatorUiTest {
                 val cs = MaterialTheme.colorScheme
                 numberBg = cs.surfaceContainerHigh
                 numberTxt = cs.onSurface
-                operatorBg = cs.tertiaryContainer
+                operatorBg = cs.secondaryContainer
                 equalsBg = cs.primaryContainer
                 rootView = LocalView.current
                 CalculatorAppScreen(viewModel = viewModel)
@@ -403,51 +436,117 @@ class CalculatorUiTest {
         }
         composeTestRule.waitForIdle()
 
-        val zeroBounds: Rect = composeTestRule.onNodeWithTag("btn_0").fetchSemanticsNode().boundsInRoot
-        val backBounds: Rect = composeTestRule.onNodeWithTag("btn_backspace").fetchSemanticsNode().boundsInRoot
-        val opBounds: Rect = composeTestRule.onNodeWithTag(operatorTag).fetchSemanticsNode().boundsInRoot
-        val eqBounds: Rect = composeTestRule.onNodeWithTag("btn_=").fetchSemanticsNode().boundsInRoot
+        val zeroBounds = composeTestRule.onNodeWithTag("btn_0").fetchSemanticsNode().boundsInRoot
+        val backBounds = composeTestRule.onNodeWithTag("btn_backspace").fetchSemanticsNode().boundsInRoot
+        val opBounds = composeTestRule.onNodeWithTag(operatorTag).fetchSemanticsNode().boundsInRoot
+        val eqBounds = composeTestRule.onNodeWithTag("btn_=").fetchSemanticsNode().boundsInRoot
 
-        val bitmap = composeTestRule.runOnIdle {
-            val host = checkNotNull(rootView) { "Root view was not attached" }
-            Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888).also { bmp ->
-                host.draw(Canvas(bmp))
-            }
-        }
+        val bitmap = captureRootBitmap(rootView)
 
-        fun sampleBg(bounds: Rect): Color {
-            val sx = ((bounds.left + bounds.right) * 0.5f).toInt().coerceIn(0, bitmap.width - 1)
-            val sy = (bounds.top + bounds.height * 0.15f).toInt().coerceIn(0, bitmap.height - 1)
-            return Color(bitmap.getPixel(sx, sy))
-        }
+        val zeroBgSample = sampleButtonBg(bitmap, zeroBounds)
+        val backBgSample = sampleButtonBg(bitmap, backBounds)
+        val opBgSample = sampleButtonBg(bitmap, opBounds)
+        val eqBgSample = sampleButtonBg(bitmap, eqBounds)
 
-        val zeroBgSample = sampleBg(zeroBounds)
-        val backBgSample = sampleBg(backBounds)
-        val opBgSample = sampleBg(opBounds)
-        val eqBgSample = sampleBg(eqBounds)
-
-        assertTrue("Expected btn_0 background ($zeroBgSample) to match surfaceContainerHigh ($numberBg)", colorsApproxEqual(zeroBgSample, numberBg))
-        assertTrue("Expected btn_backspace background ($backBgSample) to match number key surfaceContainerHigh ($numberBg)", colorsApproxEqual(backBgSample, numberBg))
-        assertFalse("Expected btn_backspace background ($backBgSample) not to match operator tertiaryContainer ($operatorBg)", colorsApproxEqual(backBgSample, operatorBg))
-        assertTrue("Expected $operatorTag background ($opBgSample) to stay tertiaryContainer ($operatorBg)", colorsApproxEqual(opBgSample, operatorBg))
-        assertTrue("Expected btn_= background ($eqBgSample) to stay primaryContainer ($equalsBg)", colorsApproxEqual(eqBgSample, equalsBg))
+        assertTrue("Expected btn_0 background ($zeroBgSample) to match surfaceContainerHigh ($numberBg)", colorsApproxEqual(zeroBgSample, numberBg, 0.02f))
+        assertTrue("Expected btn_backspace background ($backBgSample) to match number key surfaceContainerHigh ($numberBg)", colorsApproxEqual(backBgSample, numberBg, 0.02f))
+        assertFalse("Expected btn_backspace background ($backBgSample) not to match operator secondaryContainer ($operatorBg)", colorsApproxEqual(backBgSample, operatorBg, 0.02f))
+        assertTrue("Expected $operatorTag background ($opBgSample) to match secondaryContainer ($operatorBg)", colorsApproxEqual(opBgSample, operatorBg, 0.02f))
+        assertTrue("Expected btn_= background ($eqBgSample) to stay primaryContainer ($equalsBg)", colorsApproxEqual(eqBgSample, equalsBg, 0.02f))
 
         // Verify BackspaceIcon stroke renders in numberBtnTxt (onSurface) inside central bounds
-        var hasNumberTxtPixel = false
-        val minX = (backBounds.left + backBounds.width * 0.25f).toInt().coerceIn(0, bitmap.width - 1)
-        val maxX = (backBounds.left + backBounds.width * 0.75f).toInt().coerceIn(0, bitmap.width - 1)
-        val minY = (backBounds.top + backBounds.height * 0.25f).toInt().coerceIn(0, bitmap.height - 1)
-        val maxY = (backBounds.top + backBounds.height * 0.75f).toInt().coerceIn(0, bitmap.height - 1)
-        for (y in minY..maxY) {
-            for (x in minX..maxX) {
-                if (colorsApproxEqual(Color(bitmap.getPixel(x, y)), numberTxt, tolerance = 0.06f)) {
-                    hasNumberTxtPixel = true
-                    break
-                }
+        assertTrue(
+            "Expected btn_backspace icon stroke to use number key onSurface ($numberTxt)",
+            hasForegroundStrokePixel(bitmap, backBounds, numberTxt)
+        )
+    }
+
+    private fun assertOperatorsSyncedWithAcAndScientific(
+        expandPortraitScientific: Boolean = false,
+        scientificTags: List<String> = emptyList()
+    ) {
+        var numberBg = Color.Unspecified
+        var secondaryBg = Color.Unspecified
+        var onSecondaryTxt = Color.Unspecified
+        var primaryBg = Color.Unspecified
+        var rootView: View? = null
+
+        composeTestRule.setContent {
+            val isDark = viewModel.themeMode.value != ThemeMode.LIGHT
+            MyApplicationTheme(darkTheme = isDark) {
+                val cs = MaterialTheme.colorScheme
+                numberBg = cs.surfaceContainerHigh
+                secondaryBg = cs.secondaryContainer
+                onSecondaryTxt = cs.onSecondaryContainer
+                primaryBg = cs.primaryContainer
+                rootView = LocalView.current
+                CalculatorAppScreen(viewModel = viewModel)
             }
-            if (hasNumberTxtPixel) break
         }
-        assertTrue("Expected btn_backspace icon stroke to use number key onSurface ($numberTxt)", hasNumberTxtPixel)
+        composeTestRule.waitForIdle()
+
+        if (expandPortraitScientific) {
+            composeTestRule.onNodeWithTag("scientific_toggle").performClick()
+            composeTestRule.waitForIdle()
+        }
+
+        val bitmap = captureRootBitmap(rootView)
+
+        val acBounds = composeTestRule.onNodeWithTag("btn_AC").fetchSemanticsNode().boundsInRoot
+        val acBgSample = sampleButtonBg(bitmap, acBounds)
+        assertTrue("Expected btn_AC background ($acBgSample) to match secondaryContainer ($secondaryBg)", colorsApproxEqual(acBgSample, secondaryBg, 0.02f))
+
+        val targetOperatorTags = listOf("btn_( )", "btn_%", "btn_÷", "btn_×", "btn_-", "btn_+")
+        for (tag in targetOperatorTags) {
+            val bounds = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val bgSample = sampleButtonBg(bitmap, bounds)
+            assertTrue(
+                "Expected operator $tag background ($bgSample) to match secondaryContainer ($secondaryBg) like btn_AC ($acBgSample)",
+                colorsApproxEqual(bgSample, secondaryBg, 0.02f)
+            )
+            assertTrue(
+                "Expected operator $tag foreground stroke to match onSecondaryContainer ($onSecondaryTxt)",
+                hasForegroundStrokePixel(bitmap, bounds, onSecondaryTxt)
+            )
+        }
+
+        for (sciTag in scientificTags) {
+            val bounds = composeTestRule.onNodeWithTag(sciTag).fetchSemanticsNode().boundsInRoot
+            val bgSample = sampleButtonBg(bitmap, bounds)
+            assertTrue(
+                "Expected scientific key $sciTag background ($bgSample) to match secondaryContainer ($secondaryBg)",
+                colorsApproxEqual(bgSample, secondaryBg, 0.02f)
+            )
+        }
+
+        val untouchedNumberTags = listOf(
+            "btn_0", "btn_1", "btn_2", "btn_3", "btn_4",
+            "btn_5", "btn_6", "btn_7", "btn_8", "btn_9",
+            "btn_.", "btn_backspace"
+        )
+        for (numTag in untouchedNumberTags) {
+            val bounds = composeTestRule.onNodeWithTag(numTag).fetchSemanticsNode().boundsInRoot
+            val bgSample = sampleButtonBg(bitmap, bounds)
+            assertTrue(
+                "Expected $numTag background ($bgSample) to stay surfaceContainerHigh ($numberBg)",
+                colorsApproxEqual(bgSample, numberBg, 0.02f)
+            )
+            assertFalse(
+                "Expected $numTag background ($bgSample) not to change to secondaryContainer ($secondaryBg)",
+                colorsApproxEqual(bgSample, secondaryBg, 0.02f)
+            )
+        }
+
+        val eqBounds = composeTestRule.onNodeWithTag("btn_=").fetchSemanticsNode().boundsInRoot
+        val eqBgSample = sampleButtonBg(bitmap, eqBounds)
+        assertTrue(
+            "Expected btn_= background ($eqBgSample) to stay primaryContainer ($primaryBg)",
+            colorsApproxEqual(eqBgSample, primaryBg, 0.02f)
+        )
+        assertFalse(
+            "Expected btn_= background ($eqBgSample) not to match secondaryContainer ($secondaryBg)",
+            colorsApproxEqual(eqBgSample, secondaryBg, 0.02f)
+        )
     }
 
     @Test
@@ -472,5 +571,42 @@ class CalculatorUiTest {
     fun testLandscapeBackspace_usesNumberKeyColors() {
         viewModel.setThemeMode(ThemeMode.DARK)
         assertBackspaceMatchesNumberColors(operatorTag = "btn_÷")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [34])
+    fun testPortraitOperatorColors_syncWithAcAndScientific_darkTheme() {
+        viewModel.setThemeMode(ThemeMode.DARK)
+        assertOperatorsSyncedWithAcAndScientific(
+            expandPortraitScientific = true,
+            scientificTags = listOf(
+                "btn_√", "btn_π", "btn_^", "btn_!",
+                "btn_Deg", "btn_sin", "btn_cos", "btn_tan",
+                "btn_Inv", "btn_e", "btn_ln", "btn_log"
+            )
+        )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [34])
+    fun testPortraitOperatorColors_syncWithAc_lightTheme() {
+        viewModel.setThemeMode(ThemeMode.LIGHT)
+        assertOperatorsSyncedWithAcAndScientific()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w840dp-h390dp-land", sdk = [34])
+    fun testLandscapeOperatorColors_syncWithAcAndScientific_darkTheme() {
+        viewModel.setThemeMode(ThemeMode.DARK)
+        assertOperatorsSyncedWithAcAndScientific(
+            scientificTags = listOf(
+                "btn_√", "btn_π", "btn_^", "btn_!",
+                "btn_Deg", "btn_sin", "btn_cos", "btn_tan",
+                "btn_Inv", "btn_e", "btn_ln", "btn_log"
+            )
+        )
     }
 }
