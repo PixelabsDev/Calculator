@@ -723,4 +723,55 @@ class CalculatorUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("land_scientific_toggle").assertTextEquals("Basic")
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [34])
+    fun testKeypadButtons_areCircularPillAtRestAndNotSquare() {
+        var rootView: View? = null
+        var numberBg = Color.Unspecified
+        var secondaryBg = Color.Unspecified
+        var primaryBg = Color.Unspecified
+        var keypadBg = Color.Unspecified
+
+        viewModel.setThemeMode(ThemeMode.DARK)
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = true) {
+                val cs = MaterialTheme.colorScheme
+                numberBg = cs.surfaceContainerHigh
+                secondaryBg = cs.secondaryContainer
+                primaryBg = cs.primaryContainer
+                keypadBg = cs.surface
+                rootView = LocalView.current
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bitmap = captureRootBitmap(rootView)
+
+        val checks = listOf(
+            "btn_AC" to secondaryBg,
+            "btn_7" to numberBg,
+            "btn_+" to secondaryBg,
+            "btn_backspace" to numberBg,
+            "btn_=" to primaryBg
+        )
+        for ((tag, expectedBtnColor) in checks) {
+            val bounds = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val bgSample = sampleButtonBg(bitmap, bounds)
+            assertTrue(
+                "Expected $tag interior ($bgSample) to match $expectedBtnColor",
+                colorsApproxEqual(bgSample, expectedBtnColor, 0.02f)
+            )
+            // Corner at (6% W, 6% H) must fall outside a 50% circular/pill button outline onto the keypad surface
+            val cornerX = (bounds.left + bounds.width * 0.06f).toInt().coerceIn(0, bitmap.width - 1)
+            val cornerY = (bounds.top + bounds.height * 0.06f).toInt().coerceIn(0, bitmap.height - 1)
+            val cornerColor = Color(bitmap.getPixel(cornerX, cornerY))
+            assertTrue(
+                "Expected $tag outer corner ($cornerColor) to match keypad surface ($keypadBg) rather than square fill ($expectedBtnColor)",
+                colorsApproxEqual(cornerColor, keypadBg, 0.02f)
+            )
+        }
+    }
 }

@@ -65,7 +65,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.magnifier
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
@@ -119,8 +118,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -1697,7 +1699,7 @@ fun rememberVibrator(): (isSpecial: Boolean) -> Unit {
 fun rememberExpressiveMorphShape(
     isPressed: Boolean,
     restingPercent: Float = 50f,
-    pressedPercent: Float = 24f
+    pressedPercent: Float = 28f
 ): Shape {
     val cornerPercentState = animateFloatAsState(
         targetValue = if (isPressed) pressedPercent else restingPercent,
@@ -1712,7 +1714,16 @@ fun rememberExpressiveMorphShape(
                 density: Density
             ): Outline {
                 val pct = cornerPercentState.value.coerceIn(0f, 50f)
-                return RoundedCornerShape(CornerSize(pct)).createOutline(size, layoutDirection, density)
+                if (pct >= 50f) {
+                    return CircleShape.createOutline(size, layoutDirection, density)
+                }
+                val radiusPx = size.minDimension * (pct / 100f)
+                return Outline.Rounded(
+                    RoundRect(
+                        rect = size.toRect(),
+                        cornerRadius = CornerRadius(radiusPx, radiusPx)
+                    )
+                )
             }
         }
     }
@@ -1753,7 +1764,7 @@ fun KeypadButton(
     val morphingShape = rememberExpressiveMorphShape(
         isPressed = isPressed,
         restingPercent = 50f,
-        pressedPercent = 24f
+        pressedPercent = 28f
     )
     val activeShape = if (shape == CircleShape) morphingShape else shape
 
