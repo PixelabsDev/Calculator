@@ -3,8 +3,10 @@ package com.example
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.view.View
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -12,8 +14,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.up
 import androidx.test.core.app.ApplicationProvider
 import com.example.calculator.CalculatorViewModel
 import com.example.calculator.ThemeMode
@@ -32,6 +36,7 @@ import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -41,6 +46,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
@@ -419,11 +425,11 @@ class CalculatorUiTest {
         var equalsBg = Color.Unspecified
         var rootView: View? = null
 
+        val isDark = when (viewModel.themeMode.value) {
+            ThemeMode.LIGHT -> false
+            else -> true
+        }
         composeTestRule.setContent {
-            val isDark = when (viewModel.themeMode.value) {
-                ThemeMode.LIGHT -> false
-                else -> true
-            }
             MyApplicationTheme(darkTheme = isDark) {
                 val cs = MaterialTheme.colorScheme
                 numberBg = cs.surfaceContainerHigh
@@ -471,8 +477,8 @@ class CalculatorUiTest {
         var primaryBg = Color.Unspecified
         var rootView: View? = null
 
+        val isDark = viewModel.themeMode.value != ThemeMode.LIGHT
         composeTestRule.setContent {
-            val isDark = viewModel.themeMode.value != ThemeMode.LIGHT
             MyApplicationTheme(darkTheme = isDark) {
                 val cs = MaterialTheme.colorScheme
                 numberBg = cs.surfaceContainerHigh
@@ -608,5 +614,113 @@ class CalculatorUiTest {
                 "btn_Inv", "btn_e", "btn_ln", "btn_log"
             )
         )
+    }
+
+    @Test
+    fun testMaterial3Expressive_motionSchemeFloatingToolbarAndMorphingButtonsWork() = runBlocking {
+        val dao = AppDatabase.getDatabase(application).historyDao()
+        dao.deleteAllHistory()
+        dao.insertHistory(
+            HistoryEntry(expression = "2+3", result = "5", timestamp = System.currentTimeMillis())
+        )
+
+        var activeScheme: MotionScheme? = null
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                activeScheme = MaterialTheme.motionScheme
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(MotionScheme.expressive(), activeScheme)
+        composeTestRule.onNodeWithTag("top_floating_toolbar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("theme_toggle_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("more_options_button").assertIsDisplayed()
+
+        // Verify spring press-and-release morphing interaction still inputs cleanly
+        composeTestRule.onNodeWithTag("btn_7").performTouchInput {
+            down(center)
+            advanceEventTime(120)
+            up()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("7")
+
+        // Open history and verify inline expressive clear button in history header
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_clear_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("confirm_clear_history_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(dao.getAllHistory().first().isEmpty())
+    }
+
+    @Test
+    fun testHeavyCalculation_showsAndClearsWavyProgressIndicator() {
+        val pausedDispatcher = StandardTestDispatcher()
+        viewModel.evaluationDispatcher = pausedDispatcher
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+
+        // Trigger heavy expression matching HEAVY_EXPONENT_REGEX: 10^10000
+        composeTestRule.onNodeWithTag("btn_1").performClick()
+        composeTestRule.onNodeWithTag("btn_0").performClick()
+        composeTestRule.onNodeWithTag("scientific_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_^").performClick()
+        composeTestRule.onNodeWithTag("btn_1").performClick()
+        composeTestRule.onNodeWithTag("btn_0").performClick()
+        composeTestRule.onNodeWithTag("btn_0").performClick()
+        composeTestRule.onNodeWithTag("btn_0").performClick()
+        composeTestRule.onNodeWithTag("btn_0").performClick()
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Expected isEvaluating to be true while job is paused", viewModel.isEvaluating.value)
+        composeTestRule.onNodeWithTag("evaluation_progress_indicator").assertIsDisplayed()
+
+        pausedDispatcher.scheduler.advanceUntilIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        composeTestRule.waitForIdle()
+
+        assertFalse("Expected isEvaluating to clear after job completes", viewModel.isEvaluating.value)
+        composeTestRule.onNodeWithTag("evaluation_progress_indicator").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("1e10000")
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h390dp-land", sdk = [34])
+    fun testLandscapeSplitButton_togglesScientificPanelAndAngleMode() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CalculatorAppScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("land_scientific_toggle")
+            .assertIsDisplayed()
+            .assertTextEquals("Scientific")
+        composeTestRule.onNodeWithTag("land_angle_mode_toggle")
+            .assertIsDisplayed()
+            .assertTextEquals("DEG")
+
+        composeTestRule.onNodeWithTag("land_angle_mode_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("land_angle_mode_toggle").assertTextEquals("RAD")
+        assertTrue(viewModel.isRadMode.value)
+
+        composeTestRule.onNodeWithTag("land_scientific_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("land_scientific_toggle").assertTextEquals("Basic")
     }
 }

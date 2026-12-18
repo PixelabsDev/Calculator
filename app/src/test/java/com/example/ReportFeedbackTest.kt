@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,7 +13,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,12 +25,15 @@ import com.example.report.FeedbackConstraints
 import com.example.report.ReportDiagnostics
 import com.example.report.ReportIssueDialog
 import com.example.report.ReportManager
+import com.example.report.ReportSubmitState
 import com.example.report.UserReport
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -421,6 +426,66 @@ class ReportFeedbackTest {
             assertTrue("Expected preserved category payload in copied/submitted report: $copied", copied.contains("Type: 🧮 Calculation"))
         } finally {
             Locale.setDefault(prevLocale)
+        }
+    }
+
+    @Test
+    fun reportIssueDialog_showsExpressiveWavyProgressIndicatorsWhileSubmitting() {
+        val requestStartedLatch = CountDownLatch(1)
+        val allowResponseLatch = CountDownLatch(1)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requestStartedLatch.countDown()
+            allowResponseLatch.await(5, TimeUnit.SECONDS)
+            val bytes = """{"status":"success"}""".toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+
+        try {
+            viewModel.reportManager = ReportManager(application, "http://127.0.0.1:${server.address.port}/")
+
+            composeTestRule.setContent {
+                MyApplicationTheme {
+                    ReportIssueDialog(
+                        viewModel = viewModel,
+                        onDismiss = {},
+                        isDark = false
+                    )
+                }
+            }
+
+            composeTestRule.onNodeWithTag("report_consent_checkbox").performScrollTo().performClick()
+            composeTestRule.onNodeWithTag("report_desc_input").performScrollTo()
+                .performTextReplacement("Valid expressive wavy loading check")
+            composeTestRule.onNodeWithTag("submit_report_button").performScrollTo().performClick()
+
+            assertTrue("Expected HTTP submission to start", requestStartedLatch.await(5, TimeUnit.SECONDS))
+            composeTestRule.mainClock.advanceTimeBy(100)
+
+            composeTestRule.onNodeWithTag("report_submit_linear_progress").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("report_submit_spinner", useUnmergedTree = true).assertIsDisplayed()
+
+            allowResponseLatch.countDown()
+            val deadlineMs = System.currentTimeMillis() + 5000
+            while (viewModel.reportSubmitState.value is ReportSubmitState.Submitting &&
+                System.currentTimeMillis() < deadlineMs
+            ) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.waitForIdle()
+
+            assertTrue(
+                "Expected ReportSubmitState.Success but was ${viewModel.reportSubmitState.value}",
+                viewModel.reportSubmitState.value is ReportSubmitState.Success
+            )
+            composeTestRule.onNodeWithTag("report_submit_linear_progress").assertDoesNotExist()
+        } finally {
+            allowResponseLatch.countDown()
+            server.stop(0)
         }
     }
 }

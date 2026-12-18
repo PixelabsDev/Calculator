@@ -21,21 +21,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -49,27 +39,25 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,6 +65,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.magnifier
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
@@ -85,11 +74,21 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,13 +120,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -242,6 +246,7 @@ private fun resolveDisplayLocale(configuration: Configuration): Locale {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val context = LocalContext.current
@@ -251,6 +256,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val cursorDismissSignal by viewModel.cursorDismissSignal.collectAsState()
     val isCursorVisible by viewModel.isCursorVisible.collectAsState()
     val isResultState by viewModel.isResultState.collectAsState()
+    val isEvaluating by viewModel.isEvaluating.collectAsState()
     val result by viewModel.resultState.collectAsState()
     val errorResId by viewModel.errorResId.collectAsState()
     val displayPreview = errorResId?.let { stringResource(it) } ?: result
@@ -355,35 +361,60 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
             ) {
                 val vibrate = rememberVibrator()
                 val historyDesc = stringResource(R.string.desc_history)
+                val historyClearDesc = stringResource(R.string.menu_clear_history)
                 val toggleThemeDesc = stringResource(R.string.desc_toggle_theme)
                 val moreOptionsDesc = stringResource(R.string.desc_more_options)
 
-                // 1. Top Bar Navigation
+                // 1. Top Bar Navigation (Material 3 Expressive floating toolbar & morphing history toggle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = if (isPortrait) 4.dp else 2.dp),
+                        .padding(horizontal = 12.dp, vertical = if (isPortrait) 6.dp else 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = {
+                    val historyBtnColors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                        containerColor = colorScheme.surfaceContainerHigh,
+                        contentColor = iconColor,
+                        checkedContainerColor = colorScheme.secondaryContainer,
+                        checkedContentColor = colorScheme.onSecondaryContainer
+                    )
+                    FilledTonalIconToggleButton(
+                        checked = showHistoryDrawer,
+                        onCheckedChange = { next ->
                             vibrate(false)
-                            showHistoryDrawer = !showHistoryDrawer
+                            showHistoryDrawer = next
                         },
+                        shapes = IconButtonDefaults.toggleableShapes(),
+                        colors = historyBtnColors,
                         modifier = Modifier
+                            .then(if (!isPortrait) Modifier.size(44.dp) else Modifier)
                             .semantics { contentDescription = historyDesc }
                             .testTag("history_button")
                     ) {
-                        HistoryIcon(color = iconColor)
+                        HistoryIcon(
+                            color = if (showHistoryDrawer) colorScheme.onSecondaryContainer else iconColor
+                        )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+                            toolbarContainerColor = colorScheme.surfaceContainerHigh,
+                            toolbarContentColor = iconColor
+                        ),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        expandedShadowElevation = 0.dp,
+                        collapsedShadowElevation = 0.dp,
+                        modifier = Modifier
+                            .height(if (isPortrait) 52.dp else 44.dp)
+                            .testTag("top_floating_toolbar")
                     ) {
                         IconButton(
                             onClick = { viewModel.toggleThemeMode() },
+                            shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier
+                                .then(if (!isPortrait) Modifier.size(44.dp) else Modifier)
                                 .semantics { contentDescription = toggleThemeDesc }
                                 .testTag("theme_toggle_button")
                         ) {
@@ -397,7 +428,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         Box {
                             IconButton(
                                 onClick = { showMenu = true },
+                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier
+                                    .then(if (!isPortrait) Modifier.size(44.dp) else Modifier)
                                     .semantics { contentDescription = moreOptionsDesc }
                                     .testTag("more_options_button")
                             ) {
@@ -502,37 +535,38 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                     }
                 }
 
+                val motionScheme = MaterialTheme.motionScheme
                 AnimatedContent(
                     targetState = showHistoryDrawer,
                     transitionSpec = {
                         if (targetState) {
-                            // Opening History: spring physics slide down from top + gentle fade in
+                            // Opening History: Material 3 Expressive spatial slide down + effects fade in
                             (slideInVertically(
-                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+                                animationSpec = motionScheme.defaultSpatialSpec(),
                                 initialOffsetY = { -it }
                             ) + fadeIn(
-                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                                animationSpec = motionScheme.defaultEffectsSpec()
                             )).togetherWith(
                                 slideOutVertically(
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+                                    animationSpec = motionScheme.defaultSpatialSpec(),
                                     targetOffsetY = { it / 3 }
                                 ) + fadeOut(
-                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                    animationSpec = motionScheme.fastEffectsSpec()
                                 )
                             )
                         } else {
-                            // Closing History: spring physics slide up to top + smooth fade in for calculator
+                            // Closing History: Material 3 Expressive spatial slide up + smooth fade in
                             (slideInVertically(
-                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+                                animationSpec = motionScheme.defaultSpatialSpec(),
                                 initialOffsetY = { it / 3 }
                             ) + fadeIn(
-                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                animationSpec = motionScheme.defaultEffectsSpec()
                             )).togetherWith(
                                 slideOutVertically(
-                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+                                    animationSpec = motionScheme.defaultSpatialSpec(),
                                     targetOffsetY = { -it }
                                 ) + fadeOut(
-                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                    animationSpec = motionScheme.fastEffectsSpec()
                                 )
                             )
                         }
@@ -554,14 +588,40 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                 .padding(horizontal = 20.dp, vertical = 8.dp)
                         ) {
                             if (historyList.isNotEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.history_title),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    modifier = Modifier.padding(bottom = 12.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.history_title),
+                                        style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                                            color = colorScheme.onSurfaceVariant
+                                        )
+                                    )
+
+                                    FilledTonalIconButton(
+                                        onClick = { showClearHistoryDialog = true },
+                                        shapes = IconButtonDefaults.shapes(),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = colorScheme.secondaryContainer,
+                                            contentColor = colorScheme.onSecondaryContainer
+                                        ),
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .semantics {
+                                                contentDescription = historyClearDesc
+                                            }
+                                            .testTag("history_clear_button")
+                                    ) {
+                                        TrashIcon(
+                                            color = colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
 
                                 LazyColumn(
                                     modifier = Modifier
@@ -598,7 +658,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = ExpressionFormatter.formatResultForDisplay(item.result, currentLocale),
-                                                style = MaterialTheme.typography.headlineLarge.copy(
+                                                style = MaterialTheme.typography.headlineLargeEmphasized.copy(
                                                     color = colorScheme.onSurface,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = if (item.result.length > 12) 24.sp else 32.sp,
@@ -631,7 +691,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         var handleDragOffset by remember { mutableFloatStateOf(0f) }
                         val animatedHandleOffset by animateFloatAsState(
                             targetValue = handleDragOffset,
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                             label = "sheetHandleDragOffset"
                         )
 
@@ -769,69 +829,90 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     )
                                 }
                         ) {
-                        // Material You Google Calculator Display Card (ergonomic center-bottom anchor)
+                        // Material You Expressive Display Card (ergonomic center-bottom anchor)
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 148.dp)
                                 .padding(horizontal = 12.dp),
-                            shape = RoundedCornerShape(28.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
                             color = displayBgColor
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
-                                horizontalAlignment = Alignment.End
-                            ) {
-                                Spacer(
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(0.55f)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) { showHistoryDrawer = true }
-                                )
+                                        .fillMaxSize()
+                                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(0.55f)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { showHistoryDrawer = true }
+                                    )
 
-                                CalculatorExpressionDisplay(
-                                    fieldValue = inputFieldValue,
-                                    keypadEventCounter = keypadEventCounter,
-                                    cursorDismissSignal = cursorDismissSignal,
-                                    isResultState = isResultState,
-                                    isCursorVisible = isCursorVisible,
-                                    activeLocale = currentLocale,
-                                    onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
-                                    onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
-                                    previewResult = displayPreview,
-                                    inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
-                                    resultSizeTiers = DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP,
-                                    previewSizeTiers = DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP,
-                                    inputBaseStyle = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Normal),
-                                    previewBaseStyle = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Normal),
-                                    textColor = calcColors.displayText,
-                                    placeholderColor = calcColors.displayPlaceholder,
-                                    previewColor = calcColors.displayPreview,
-                                    cursorColor = calcColors.cursor,
-                                    focusRequester = expressionFocusRequester,
-                                    onEditableAttachedChange = { isEditableAttached = it },
-                                    onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
-                                    onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentVerticalArrangement = Arrangement.Center,
-                                    spaceBetweenInputAndPreview = 8.dp
-                                )
+                                    CalculatorExpressionDisplay(
+                                        fieldValue = inputFieldValue,
+                                        keypadEventCounter = keypadEventCounter,
+                                        cursorDismissSignal = cursorDismissSignal,
+                                        isResultState = isResultState,
+                                        isCursorVisible = isCursorVisible,
+                                        activeLocale = currentLocale,
+                                        onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
+                                        onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
+                                        previewResult = displayPreview,
+                                        inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
+                                        resultSizeTiers = DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP,
+                                        previewSizeTiers = DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP,
+                                        inputBaseStyle = MaterialTheme.typography.displayLarge.copy(
+                                            fontWeight = FontWeight.Normal,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        resultBaseStyle = MaterialTheme.typography.displayLargeEmphasized.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        previewBaseStyle = MaterialTheme.typography.headlineLarge.copy(
+                                            fontWeight = FontWeight.Normal,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        textColor = calcColors.displayText,
+                                        placeholderColor = calcColors.displayPlaceholder,
+                                        previewColor = calcColors.displayPreview.copy(alpha = 0.78f),
+                                        cursorColor = calcColors.cursor,
+                                        focusRequester = expressionFocusRequester,
+                                        onEditableAttachedChange = { isEditableAttached = it },
+                                        onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
+                                        onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentVerticalArrangement = Arrangement.Center,
+                                        spaceBetweenInputAndPreview = 8.dp
+                                    )
 
-                                Spacer(
+                                    Spacer(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(0.22f)
+                                    )
+                                }
+
+                                EvaluationWavyIndicator(
+                                    isEvaluating = isEvaluating,
+                                    indicatorColor = calcColors.cursor,
+                                    trackColor = calcColors.displayBg,
                                     modifier = Modifier
+                                        .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .weight(0.22f)
+                                        .padding(horizontal = 20.dp, vertical = 4.dp)
                                 )
                             }
                         }
 
-                        // Minimal Chevron Expand Button & Mode Row
+                        // Expressive Chevron Expand Toggle & Mode Row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -847,6 +928,11 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                     vibrate(false)
                                     viewModel.toggleScientific()
                                 },
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = if (isScientificExpanded) colorScheme.secondaryContainer else Color.Transparent,
+                                    contentColor = if (isScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier
                                     .size(32.dp)
                                     .semantics { contentDescription = scientificToggleDesc }
@@ -854,54 +940,56 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             ) {
                                 ChevronIcon(
                                     isExpanded = isScientificExpanded,
-                                    color = colorScheme.onSurfaceVariant
+                                    color = if (isScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
                                 )
                             }
 
                             if (isRadMode) {
-                                Text(
-                                    text = "RAD",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.primary
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "RAD",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
+                                            color = colorScheme.onSecondaryContainer
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
 
-                // 4. Keyboard Section: Responsive aspect ratio prevents scientific keypad from squishing the display
+                // 4. Keyboard Section: Expressive spring physics layout transitions
                 val targetAspectRatio = if (isScientificExpanded && isPortrait) 1.85f else 1.05f
                 val targetKeypadSpacing = if (isScientificExpanded && isPortrait) 6.dp else 12.dp
                 val targetKeypadPaddingTop = if (isScientificExpanded && isPortrait) 8.dp else 18.dp
                 val targetKeypadPaddingBottom = if (isScientificExpanded && isPortrait) 12.dp else 22.dp
                 val targetScientificSpacing = if (isScientificExpanded && isPortrait) 6.dp else 10.dp
 
-                val animSpecFloat = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
-                val animSpecDp = tween<androidx.compose.ui.unit.Dp>(durationMillis = 260, easing = FastOutSlowInEasing)
-
                 val buttonAspectRatio by animateFloatAsState(
                     targetValue = targetAspectRatio,
-                    animationSpec = animSpecFloat,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
                     label = "aspectRatioAnim"
                 )
                 val keypadSpacing by animateDpAsState(
                     targetValue = targetKeypadSpacing,
-                    animationSpec = animSpecDp,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
                     label = "keypadSpacingAnim"
                 )
                 val keypadPaddingTop by animateDpAsState(
                     targetValue = targetKeypadPaddingTop,
-                    animationSpec = animSpecDp,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
                     label = "paddingTopAnim"
                 )
                 val keypadPaddingBottom by animateDpAsState(
                     targetValue = targetKeypadPaddingBottom,
-                    animationSpec = animSpecDp,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
                     label = "paddingBottomAnim"
                 )
                 val scientificSpacing by animateDpAsState(
                     targetValue = targetScientificSpacing,
-                    animationSpec = animSpecDp,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
                     label = "scientificSpacingAnim"
                 )
 
@@ -914,20 +1002,20 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             .padding(start = 16.dp, end = 16.dp, top = keypadPaddingTop, bottom = keypadPaddingBottom),
                         verticalArrangement = Arrangement.spacedBy(keypadSpacing)
                     ) {
-                        // Expanded scientific keypad with subtle entry/exit animations
+                        // Expanded scientific keypad with expressive spring expand/collapse animations
                         AnimatedVisibility(
                             visible = isScientificExpanded,
                             enter = expandVertically(
-                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                animationSpec = motionScheme.defaultSpatialSpec(),
                                 expandFrom = Alignment.Top
                             ) + fadeIn(
-                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                                animationSpec = motionScheme.defaultEffectsSpec()
                             ),
                             exit = shrinkVertically(
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                animationSpec = motionScheme.defaultSpatialSpec(),
                                 shrinkTowards = Alignment.Top
                             ) + fadeOut(
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                animationSpec = motionScheme.fastEffectsSpec()
                             )
                         ) {
                             Column(
@@ -1198,42 +1286,15 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                 testTagOverride = "btn_."
                             ) { viewModel.handleKeyPress(decimalSeparator) }
 
-                            // Beautiful interactive backspace
-                            val backspaceInteraction = remember { MutableInteractionSource() }
-                            val isBackspacePressed by backspaceInteraction.collectIsPressedAsState()
-                            val backspaceScale by animateFloatAsState(
-                                targetValue = if (isBackspacePressed) 0.90f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.5f,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "backspaceScale"
-                            )
-
-                            val backspaceDesc = stringResource(R.string.desc_backspace)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(buttonAspectRatio)
-                                    .graphicsLayer {
-                                        scaleX = backspaceScale
-                                        scaleY = backspaceScale
-                                    }
-                                    .clip(CircleShape)
-                                    .background(numberBtnBg)
-                                    .clickable(
-                                        interactionSource = backspaceInteraction,
-                                        indication = ripple(bounded = true)
-                                    ) {
-                                        vibrate(false)
-                                        viewModel.handleKeyPress("⌫")
-                                    }
-                                    .semantics { contentDescription = backspaceDesc }
-                                    .testTag("btn_backspace"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                BackspaceIcon(color = numberBtnTxt)
-                            }
+                            KeypadButton(
+                                label = "⌫",
+                                bgColor = numberBtnBg,
+                                txtColor = numberBtnTxt,
+                                modifier = Modifier.weight(1f),
+                                testTagOverride = "btn_backspace",
+                                contentDescOverride = stringResource(R.string.desc_backspace),
+                                iconContent = { BackspaceIcon(color = numberBtnTxt) }
+                            ) { viewModel.handleKeyPress("⌫") }
 
                             KeypadButton(
                                 label = "=",
@@ -1255,6 +1316,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                 isRadMode = isRadMode,
                 isInvMode = isInvMode,
                 isResultState = isResultState,
+                isEvaluating = isEvaluating,
                 isCursorVisible = isCursorVisible,
                 activeLocale = currentLocale,
                 decimalSeparator = decimalSeparator,
@@ -1523,7 +1585,7 @@ fun SystemModeIcon(modifier: Modifier = Modifier, color: Color) {
 fun ChevronIcon(isExpanded: Boolean, modifier: Modifier = Modifier, color: Color) {
     val rotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "chevronRotation"
     )
     Canvas(
@@ -1626,6 +1688,36 @@ fun rememberVibrator(): (isSpecial: Boolean) -> Unit {
     }
 }
 
+/**
+ * Returns a [Shape] whose corner percentage smoothly morphs between [restingPercent] (e.g. 50% pill)
+ * and [pressedPercent] (e.g. 24% squircle) driven by Material 3 Expressive spring physics.
+ * Corner reads occur inside [Shape.createOutline] to avoid per-frame recompositions during gestures.
+ */
+@Composable
+fun rememberExpressiveMorphShape(
+    isPressed: Boolean,
+    restingPercent: Float = 50f,
+    pressedPercent: Float = 24f
+): Shape {
+    val cornerPercentState = animateFloatAsState(
+        targetValue = if (isPressed) pressedPercent else restingPercent,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "expressiveShapeMorph"
+    )
+    return remember(cornerPercentState) {
+        object : Shape {
+            override fun createOutline(
+                size: Size,
+                layoutDirection: LayoutDirection,
+                density: Density
+            ): Outline {
+                val pct = cornerPercentState.value.coerceIn(0f, 50f)
+                return RoundedCornerShape(CornerSize(pct)).createOutline(size, layoutDirection, density)
+            }
+        }
+    }
+}
+
 @Composable
 fun KeypadButton(
     label: String,
@@ -1633,30 +1725,37 @@ fun KeypadButton(
     txtColor: Color,
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium,
-    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    shape: Shape = CircleShape,
     fontSize: androidx.compose.ui.unit.TextUnit = 20.sp,
     testTagOverride: String? = null,
+    contentDescOverride: String? = null,
+    iconContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val buttonAspectRatio = LocalButtonAspectRatio.current
     val vibrate = rememberVibrator()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val motionScheme = MaterialTheme.motionScheme
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.55f,
-            stiffness = 450f
-        ),
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = motionScheme.fastSpatialSpec(),
         label = "btnScale"
     )
 
     val animatedBg by animateColorAsState(
-        targetValue = if (isPressed) bgColor.copy(alpha = 0.82f) else bgColor,
-        animationSpec = tween(durationMillis = 100),
+        targetValue = if (isPressed) bgColor.copy(alpha = 0.85f) else bgColor,
+        animationSpec = motionScheme.fastEffectsSpec(),
         label = "btnColorAnim"
     )
+
+    val morphingShape = rememberExpressiveMorphShape(
+        isPressed = isPressed,
+        restingPercent = 50f,
+        pressedPercent = 24f
+    )
+    val activeShape = if (shape == CircleShape) morphingShape else shape
 
     val sizingModifier = when {
         buttonAspectRatio > 0f -> modifier.aspectRatio(buttonAspectRatio)
@@ -1664,7 +1763,7 @@ fun KeypadButton(
         else -> modifier
     }
 
-    val buttonContentDescription = when (label) {
+    val buttonContentDescription = contentDescOverride ?: when (label) {
         "AC" -> stringResource(R.string.desc_clear_all)
         "C" -> stringResource(R.string.desc_clear)
         "⌫" -> stringResource(R.string.desc_backspace)
@@ -1687,7 +1786,7 @@ fun KeypadButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(shape)
+            .clip(activeShape)
             .background(animatedBg)
             .clickable(
                 interactionSource = interactionSource,
@@ -1703,26 +1802,30 @@ fun KeypadButton(
             .testTag(testTagOverride ?: "btn_$label"),
         contentAlignment = Alignment.Center
     ) {
-        val effectiveFontSize = remember(fontSize, buttonAspectRatio, label) {
-            if (buttonAspectRatio > 1.3f) {
-                if (label.length >= 4) 11.sp
-                else if (label.length >= 3) 13.sp
-                else 16.sp
-            } else {
-                if (label.length >= 4) 13.sp
-                else if (label.length >= 3) 16.sp
-                else fontSize
+        if (iconContent != null) {
+            iconContent()
+        } else {
+            val effectiveFontSize = remember(fontSize, buttonAspectRatio, label) {
+                if (buttonAspectRatio > 1.3f) {
+                    if (label.length >= 4) 11.sp
+                    else if (label.length >= 3) 13.sp
+                    else 16.sp
+                } else {
+                    if (label.length >= 4) 13.sp
+                    else if (label.length >= 3) 16.sp
+                    else fontSize
+                }
             }
-        }
 
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = effectiveFontSize,
-                color = txtColor,
-                fontWeight = fontWeight
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = effectiveFontSize,
+                    color = txtColor,
+                    fontWeight = fontWeight
+                )
             )
-        )
+        }
     }
 }
 
@@ -1779,6 +1882,31 @@ fun HistoryRow(
     }
 }
 
+@Composable
+private fun BoxScope.EvaluationWavyIndicator(
+    isEvaluating: Boolean,
+    indicatorColor: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = isEvaluating,
+        enter = fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+        exit = fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+        modifier = modifier
+    ) {
+        LinearWavyProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .testTag("evaluation_progress_indicator"),
+            color = indicatorColor,
+            trackColor = trackColor
+        )
+    }
+}
+
 /**
  * Shared Google Calculator-style interactive expression display backed by Compose [TextFieldState].
  * Features:
@@ -1811,6 +1939,7 @@ fun CalculatorExpressionDisplay(
     focusRequester: FocusRequester,
     onEditableAttachedChange: (Boolean) -> Unit = {},
     resultSizeTiers: FloatArray = inputSizeTiers,
+    resultBaseStyle: TextStyle = inputBaseStyle,
     onDisplayFitConfigChanged: (Float, Float, TextPaint, TextPaint, Locale) -> Unit = { _, _, _, _, _ -> },
     onVerifyFittedWidths: (Float, Float, Locale, (String) -> Float, (String) -> Float) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
@@ -1966,12 +2095,13 @@ fun CalculatorExpressionDisplay(
         val availableResultWidthPx = with(density) { (maxWidth - 10.dp).toPx() }.coerceAtLeast(1f)
         val activeInputSizeTiers = if (isResultState) resultSizeTiers else inputSizeTiers
         val activeInputFitWidthPx = if (isResultState) availableResultWidthPx else availableWidthPx
+        val activeInputBaseStyle = if (isResultState) resultBaseStyle else inputBaseStyle
 
         val minResultFontSp = resultSizeTiers.lastOrNull() ?: 18f
         val minPreviewFontSp = previewSizeTiers.lastOrNull() ?: 18f
 
-        val resultMinStyle = remember(minResultFontSp, inputBaseStyle) {
-            inputBaseStyle.copy(
+        val resultMinStyle = remember(minResultFontSp, resultBaseStyle) {
+            resultBaseStyle.copy(
                 fontSize = minResultFontSp.sp,
                 lineHeight = (minResultFontSp * 1.15f).sp,
                 fontFamily = FontFamily.SansSerif,
@@ -1989,13 +2119,21 @@ fun CalculatorExpressionDisplay(
 
         val densityPx = density.density
         val fontScale = density.fontScale
-        val resultMinPaint = remember(minResultFontSp, densityPx, fontScale, inputBaseStyle) {
+        val resultMinPaint = remember(minResultFontSp, densityPx, fontScale, resultBaseStyle) {
+            val weightInt = resultBaseStyle.fontWeight?.weight ?: 400
+            val sansTypeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Typeface.create(Typeface.SANS_SERIF, weightInt, false)
+            } else if (weightInt >= 600) {
+                Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            } else {
+                Typeface.SANS_SERIF
+            }
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = Typeface.SANS_SERIF
+                typeface = sansTypeface
                 textSize = minResultFontSp * densityPx * fontScale
                 fontFeatureSettings = "tnum"
-                if (inputBaseStyle.letterSpacing.isSp) {
-                    letterSpacing = inputBaseStyle.letterSpacing.value / minResultFontSp
+                if (resultBaseStyle.letterSpacing.isSp) {
+                    letterSpacing = resultBaseStyle.letterSpacing.value / minResultFontSp
                 }
             }
         }
@@ -2053,14 +2191,14 @@ fun CalculatorExpressionDisplay(
             )
         }
 
-        val fittedInputFontSp = remember(formattedInput, activeInputFitWidthPx, inputBaseStyle, activeInputSizeTiers) {
+        val fittedInputFontSp = remember(formattedInput, activeInputFitWidthPx, activeInputBaseStyle, activeInputSizeTiers) {
             DisplayTypographyScaler.selectFittingFontSizeSp(
                 tiersSp = activeInputSizeTiers,
                 maxWidthPx = activeInputFitWidthPx
             ) { candidateSp ->
                 textMeasurer.measure(
                     text = AnnotatedString(formattedInput),
-                    style = inputBaseStyle.copy(
+                    style = activeInputBaseStyle.copy(
                         fontSize = candidateSp.sp,
                         lineHeight = (candidateSp * 1.15f).sp,
                         fontFamily = FontFamily.SansSerif,
@@ -2095,8 +2233,8 @@ fun CalculatorExpressionDisplay(
             }
         }
 
-        val dynamicInputStyle = remember(fittedInputFontSp, inputBaseStyle, textColor) {
-            inputBaseStyle.copy(
+        val dynamicInputStyle = remember(fittedInputFontSp, activeInputBaseStyle, textColor) {
+            activeInputBaseStyle.copy(
                 fontSize = fittedInputFontSp.sp,
                 lineHeight = (fittedInputFontSp * 1.15f).sp,
                 color = textColor,
@@ -2302,13 +2440,14 @@ fun CalculatorExpressionDisplay(
                 }
             }
 
+            val previewMotionScheme = MaterialTheme.motionScheme
             AnimatedContent(
                 targetState = formattedPreview,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
-                        slideInVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { it / 3 })
+                    (fadeIn(animationSpec = previewMotionScheme.fastEffectsSpec()) +
+                        slideInVertically(animationSpec = previewMotionScheme.fastSpatialSpec()) { it / 3 })
                         .togetherWith(
-                            fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                            fadeOut(animationSpec = previewMotionScheme.fastEffectsSpec())
                         )
                 },
                 label = "calculationPreviewAnim"
@@ -2337,6 +2476,7 @@ fun CalculatorExpressionDisplay(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LandscapeCalculatorLayout(
     viewModel: CalculatorViewModel,
@@ -2345,6 +2485,7 @@ fun LandscapeCalculatorLayout(
     isRadMode: Boolean,
     isInvMode: Boolean,
     isResultState: Boolean = false,
+    isEvaluating: Boolean = false,
     isCursorVisible: Boolean,
     activeLocale: Locale,
     decimalSeparator: String,
@@ -2353,6 +2494,7 @@ fun LandscapeCalculatorLayout(
     onEditableAttachedChange: (Boolean) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val motionScheme = MaterialTheme.motionScheme
     val vibrate = rememberVibrator()
     val keypadEventCounter by viewModel.keypadEventCounter.collectAsState()
     val cursorDismissSignal by viewModel.cursorDismissSignal.collectAsState()
@@ -2374,7 +2516,7 @@ fun LandscapeCalculatorLayout(
     var isLandScientificExpanded by rememberSaveable { mutableStateOf(true) }
     val sciWeight by animateFloatAsState(
         targetValue = if (isLandScientificExpanded) 3f else 0.0001f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = motionScheme.defaultSpatialSpec(),
         label = "sciWeight"
     )
 
@@ -2389,107 +2531,147 @@ fun LandscapeCalculatorLayout(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(0.28f),
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.large,
             color = displayBgColor
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Left Side: Toggle Scientific / Basic Pill Button & RAD Indicator
+            Box(modifier = Modifier.fillMaxSize()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // Left Side: Material 3 Expressive SplitButton grouping Scientific/Basic & RAD/DEG toggles
                     val landSciToggleDesc = stringResource(
                         if (isLandScientificExpanded) R.string.desc_collapse_scientific else R.string.desc_expand_scientific
                     )
-                    Surface(
-                        onClick = {
-                            vibrate(false)
-                            isLandScientificExpanded = !isLandScientificExpanded
-                        },
-                        shape = CircleShape,
-                        color = if (isLandScientificExpanded) {
-                            colorScheme.secondaryContainer
-                        } else {
-                            colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier
-                            .semantics { contentDescription = landSciToggleDesc }
-                            .testTag("land_scientific_toggle")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ChevronIcon(
-                                isExpanded = isLandScientificExpanded,
-                                color = if (isLandScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (isLandScientificExpanded) R.string.mode_scientific else R.string.mode_basic
+                    val angleToggleDesc = stringResource(
+                        if (isRadMode) R.string.menu_switch_degrees else R.string.menu_switch_radians
+                    )
+                    SplitButtonLayout(
+                        leadingButton = {
+                            SplitButtonDefaults.TonalLeadingButton(
+                                onClick = {
+                                    vibrate(false)
+                                    isLandScientificExpanded = !isLandScientificExpanded
+                                },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (isLandScientificExpanded) {
+                                        colorScheme.secondaryContainer
+                                    } else {
+                                        colorScheme.surfaceContainerHigh
+                                    },
+                                    contentColor = if (isLandScientificExpanded) {
+                                        colorScheme.onSecondaryContainer
+                                    } else {
+                                        colorScheme.onSurfaceVariant
+                                    }
                                 ),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isLandScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .semantics { contentDescription = landSciToggleDesc }
+                                    .testTag("land_scientific_toggle")
+                            ) {
+                                ChevronIcon(
+                                    isExpanded = isLandScientificExpanded,
+                                    color = if (isLandScientificExpanded) {
+                                        colorScheme.onSecondaryContainer
+                                    } else {
+                                        colorScheme.onSurfaceVariant
+                                    }
                                 )
-                            )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(
+                                        if (isLandScientificExpanded) R.string.mode_scientific else R.string.mode_basic
+                                    ),
+                                    style = MaterialTheme.typography.labelMediumEmphasized
+                                )
+                            }
+                        },
+                        trailingButton = {
+                            SplitButtonDefaults.TonalTrailingButton(
+                                checked = isRadMode,
+                                onCheckedChange = {
+                                    vibrate(false)
+                                    viewModel.toggleRadMode()
+                                },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (isRadMode) {
+                                        colorScheme.primaryContainer
+                                    } else {
+                                        colorScheme.surfaceContainerHigh
+                                    },
+                                    contentColor = if (isRadMode) {
+                                        colorScheme.onPrimaryContainer
+                                    } else {
+                                        colorScheme.onSurfaceVariant
+                                    }
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .semantics { contentDescription = angleToggleDesc }
+                                    .testTag("land_angle_mode_toggle")
+                            ) {
+                                Text(
+                                    text = if (isRadMode) "RAD" else "DEG",
+                                    style = MaterialTheme.typography.labelSmallEmphasized
+                                )
+                            }
                         }
-                    }
+                    )
 
-                    if (isRadMode) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "RAD",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = colorScheme.onSecondaryContainer
-                                )
-                            )
-                        }
-                    }
+                    // Right Side: Interactive Cursor Expression & Live Preview
+                    CalculatorExpressionDisplay(
+                        fieldValue = inputFieldValue,
+                        keypadEventCounter = keypadEventCounter,
+                        cursorDismissSignal = cursorDismissSignal,
+                        isResultState = isResultState,
+                        isCursorVisible = isCursorVisible,
+                        activeLocale = activeLocale,
+                        onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
+                        onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
+                        previewResult = result,
+                        inputSizeTiers = DisplayTypographyScaler.LANDSCAPE_INPUT_SIZES_SP,
+                        resultSizeTiers = DisplayTypographyScaler.LANDSCAPE_RESULT_SIZES_SP,
+                        previewSizeTiers = DisplayTypographyScaler.LANDSCAPE_PREVIEW_SIZES_SP,
+                        inputBaseStyle = MaterialTheme.typography.headlineLarge.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        resultBaseStyle = MaterialTheme.typography.headlineLargeEmphasized.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        previewBaseStyle = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        textColor = colors.displayText,
+                        placeholderColor = colors.displayPlaceholder,
+                        previewColor = colors.displayPreview.copy(alpha = 0.78f),
+                        cursorColor = colors.cursor,
+                        focusRequester = focusRequester,
+                        onEditableAttachedChange = onEditableAttachedChange,
+                        onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
+                        onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(start = 12.dp, end = 4.dp),
+                        contentVerticalArrangement = Arrangement.Center,
+                        spaceBetweenInputAndPreview = 2.dp
+                    )
                 }
 
-                // Right Side: Interactive Cursor Expression & Live Preview
-                CalculatorExpressionDisplay(
-                    fieldValue = inputFieldValue,
-                    keypadEventCounter = keypadEventCounter,
-                    cursorDismissSignal = cursorDismissSignal,
-                    isResultState = isResultState,
-                    isCursorVisible = isCursorVisible,
-                    activeLocale = activeLocale,
-                    onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
-                    onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
-                    previewResult = result,
-                    inputSizeTiers = DisplayTypographyScaler.LANDSCAPE_INPUT_SIZES_SP,
-                    resultSizeTiers = DisplayTypographyScaler.LANDSCAPE_RESULT_SIZES_SP,
-                    previewSizeTiers = DisplayTypographyScaler.LANDSCAPE_PREVIEW_SIZES_SP,
-                    inputBaseStyle = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Normal),
-                    previewBaseStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
-                    textColor = colors.displayText,
-                    placeholderColor = colors.displayPlaceholder,
-                    previewColor = colors.displayPreview,
-                    cursorColor = colors.cursor,
-                    focusRequester = focusRequester,
-                    onEditableAttachedChange = onEditableAttachedChange,
-                    onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
-                    onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
+                EvaluationWavyIndicator(
+                    isEvaluating = isEvaluating,
+                    indicatorColor = colors.cursor,
+                    trackColor = colors.displayBg,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(start = 12.dp, end = 4.dp),
-                    contentVerticalArrangement = Arrangement.Center,
-                    spaceBetweenInputAndPreview = 2.dp
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
                 )
             }
         }
@@ -2866,38 +3048,16 @@ fun LandscapeCalculatorLayout(
                                 testTagOverride = "btn_."
                             ) { viewModel.handleKeyPress(decimalSeparator) }
 
-                            // Backspace interactive button
-                            val backspaceInteraction = remember { MutableInteractionSource() }
-                            val isPressed by backspaceInteraction.collectIsPressedAsState()
-                            val backspaceScale by animateFloatAsState(
-                                targetValue = if (isPressed) 0.90f else 1f,
-                                animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
-                                label = "landBackspaceScale"
-                            )
-                            val landBackspaceDesc = stringResource(R.string.desc_backspace)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .graphicsLayer {
-                                        scaleX = backspaceScale
-                                        scaleY = backspaceScale
-                                    }
-                                    .clip(btnShape)
-                                    .background(numberBtnBg)
-                                    .clickable(
-                                        interactionSource = backspaceInteraction,
-                                        indication = ripple(bounded = true)
-                                    ) {
-                                        vibrate(false)
-                                        viewModel.handleKeyPress("⌫")
-                                    }
-                                    .semantics { contentDescription = landBackspaceDesc }
-                                    .testTag("btn_backspace"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                BackspaceIcon(color = numberBtnTxt)
-                            }
+                            KeypadButton(
+                                label = "⌫",
+                                bgColor = numberBtnBg,
+                                txtColor = numberBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                testTagOverride = "btn_backspace",
+                                contentDescOverride = stringResource(R.string.desc_backspace),
+                                iconContent = { BackspaceIcon(color = numberBtnTxt) }
+                            ) { viewModel.handleKeyPress("⌫") }
 
                             KeypadButton(
                                 label = "÷",

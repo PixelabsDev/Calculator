@@ -4,9 +4,6 @@ import android.text.TextPaint
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
@@ -491,14 +488,15 @@ class ThousandsOutputTransformation(
     }
 }
 
+@Suppress("DEPRECATION")
 class ThousandsSeparatorVisualTransformation(
     private val localeProvider: () -> Locale = { Locale.getDefault() }
-) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
+) : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: AnnotatedString): androidx.compose.ui.text.input.TransformedText {
         val raw = text.text
         val mappingResult = ExpressionFormatter.formatWithMapping(raw, localeProvider())
 
-        val offsetMapping = object : OffsetMapping {
+        val offsetMapping = object : androidx.compose.ui.text.input.OffsetMapping {
             override fun originalToTransformed(offset: Int): Int {
                 val safe = offset.coerceIn(0, raw.length)
                 return mappingResult.origToTrans[safe]
@@ -510,7 +508,7 @@ class ThousandsSeparatorVisualTransformation(
             }
         }
 
-        return TransformedText(
+        return androidx.compose.ui.text.input.TransformedText(
             text = AnnotatedString(mappingResult.formattedText),
             offsetMapping = offsetMapping
         )
