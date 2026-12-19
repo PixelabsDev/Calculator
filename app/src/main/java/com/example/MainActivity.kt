@@ -58,6 +58,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -152,6 +153,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -760,28 +762,32 @@ private fun PortraitKeypad(
                         label = "√",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("√") }
 
                     KeypadButton(
                         label = "π",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("π") }
 
                     KeypadButton(
                         label = "^",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("^") }
 
                     KeypadButton(
                         label = "!",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("!") }
                 }
 
@@ -795,28 +801,32 @@ private fun PortraitKeypad(
                         bgColor = if (isRadMode) calcColors.activeToggleBg else scientificBtnBg,
                         txtColor = if (isRadMode) calcColors.activeToggleTxt else scientificBtnTxt,
                         modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
                     ) { viewModel.toggleRadMode() }
 
                     KeypadButton(
                         label = if (isInvMode) "sin⁻¹" else "sin",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("sin") }
 
                     KeypadButton(
                         label = if (isInvMode) "cos⁻¹" else "cos",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("cos") }
 
                     KeypadButton(
                         label = if (isInvMode) "tan⁻¹" else "tan",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("tan") }
                 }
 
@@ -830,28 +840,32 @@ private fun PortraitKeypad(
                         bgColor = if (isInvMode) calcColors.activeToggleBg else scientificBtnBg,
                         txtColor = if (isInvMode) calcColors.activeToggleTxt else scientificBtnTxt,
                         modifier = Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
                     ) { viewModel.toggleInvMode() }
 
                     KeypadButton(
                         label = "e",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("e") }
 
                     KeypadButton(
                         label = "ln",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("ln") }
 
                     KeypadButton(
                         label = "log",
                         bgColor = scientificBtnBg,
                         txtColor = scientificBtnTxt,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
                     ) { viewModel.handleKeyPress("log") }
                 }
             }
@@ -1025,7 +1039,7 @@ private fun PortraitKeypad(
                     modifier = Modifier.weight(1f),
                     testTagOverride = "btn_backspace",
                     contentDescOverride = stringResource(R.string.desc_backspace),
-                    iconContent = { BackspaceIcon(color = numberBtnTxt) }
+                    iconContent = { BackspaceIcon(iconSize = 40.dp, color = numberBtnTxt) }
                 ) { viewModel.handleKeyPress("⌫") }
 
                 KeypadButton(
@@ -1233,31 +1247,36 @@ fun ChevronIcon(isExpanded: Boolean, modifier: Modifier = Modifier, color: Color
 }
 
 @Composable
-fun BackspaceIcon(modifier: Modifier = Modifier, color: Color) {
-    Canvas(modifier = modifier.size(24.dp)) {
-        val w = size.width
-        val h = size.height
+fun BackspaceIcon(iconSize: Dp, color: Color) {
+    Canvas(modifier = Modifier.padding(2.dp).size(iconSize)) {
+        val w = this.size.minDimension
+        val h = w
+        val strokeWidth = w / 12f
+        val left = (this.size.width - w) / 2f
+        val top = (this.size.height - h) / 2f
         val path = Path().apply {
-            moveTo(w * 0.12f, h * 0.5f)
-            lineTo(w * 0.38f, h * 0.2f)
-            lineTo(w * 0.88f, h * 0.2f)
-            lineTo(w * 0.88f, h * 0.8f)
-            lineTo(w * 0.38f, h * 0.8f)
+            moveTo(left + w * 0.12f, top + h * 0.5f)
+            lineTo(left + w * 0.38f, top + h * 0.2f)
+            lineTo(left + w * 0.88f, top + h * 0.2f)
+            lineTo(left + w * 0.88f, top + h * 0.8f)
+            lineTo(left + w * 0.38f, top + h * 0.8f)
             close()
         }
-        drawPath(path = path, color = color, style = Stroke(width = 2.dp.toPx()))
+        drawPath(path = path, color = color, style = Stroke(width = strokeWidth, join = StrokeJoin.Round))
         // Inner crossing line representing delete label
         drawLine(
             color = color,
-            start = Offset(w * 0.48f, h * 0.38f),
-            end = Offset(w * 0.72f, h * 0.62f),
-            strokeWidth = 2.dp.toPx()
+            start = Offset(left + w * 0.48f, top + h * 0.38f),
+            end = Offset(left + w * 0.72f, top + h * 0.62f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
         drawLine(
             color = color,
-            start = Offset(w * 0.72f, h * 0.38f),
-            end = Offset(w * 0.48f, h * 0.62f),
-            strokeWidth = 2.dp.toPx()
+            start = Offset(left + w * 0.72f, top + h * 0.38f),
+            end = Offset(left + w * 0.48f, top + h * 0.62f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
     }
 }
@@ -1359,7 +1378,7 @@ fun KeypadButton(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium,
     shape: Shape = CircleShape,
-    fontSize: androidx.compose.ui.unit.TextUnit = 20.sp,
+    fontSize: TextUnit = 40.sp,
     testTagOverride: String? = null,
     contentDescOverride: String? = null,
     iconContent: (@Composable () -> Unit)? = null,
@@ -1432,15 +1451,19 @@ fun KeypadButton(
             iconContent()
         } else {
             val effectiveFontSize = when {
-                label.length >= 4 -> 13.sp
-                label.length >= 3 -> 16.sp
+                label.length >= 4 -> minOf(fontSize, 13.sp)
+                label.length >= 3 && label != "( )" -> minOf(fontSize, 16.sp)
                 else -> fontSize
             }
 
             Text(
-                text = label,
+                text = if (label == "-") "−" else label,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                softWrap = false,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = effectiveFontSize),
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = effectiveFontSize,
+                    lineHeight = TextUnit.Unspecified,
                     color = txtColor,
                     fontWeight = fontWeight
                 )
@@ -2251,7 +2274,7 @@ fun LandscapeCalculatorLayout(
             ) {
                 val btnShape = CircleShape
                 val sciFontSize = 13.sp
-                val numFontSize = 18.sp
+                val numFontSize = 30.sp
 
                 // Reveal full-sized keys without squeezing their labels through zero width.
                 AnimatedVisibility(
@@ -2459,7 +2482,7 @@ fun LandscapeCalculatorLayout(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             fontWeight = FontWeight.Bold,
                             shape = btnShape,
-                            fontSize = 15.sp
+                            fontSize = 26.sp
                         ) { viewModel.handleKeyPress("AC") }
 
                         KeypadButton(
@@ -2515,7 +2538,7 @@ fun LandscapeCalculatorLayout(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             fontWeight = FontWeight.Medium,
                             shape = btnShape,
-                            fontSize = 14.sp
+                            fontSize = numFontSize
                         ) { viewModel.handleKeyPress("( )") }
 
                         KeypadButton(
@@ -2570,7 +2593,7 @@ fun LandscapeCalculatorLayout(
                             txtColor = operatorBtnTxt,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             shape = btnShape,
-                            fontSize = 16.sp
+                            fontSize = numFontSize
                         ) { viewModel.handleKeyPress("%") }
 
                         KeypadButton(
@@ -2618,7 +2641,7 @@ fun LandscapeCalculatorLayout(
                             shape = btnShape,
                             testTagOverride = "btn_backspace",
                             contentDescOverride = stringResource(R.string.desc_backspace),
-                            iconContent = { BackspaceIcon(color = numberBtnTxt) }
+                            iconContent = { BackspaceIcon(iconSize = 32.dp, color = numberBtnTxt) }
                         ) { viewModel.handleKeyPress("⌫") }
 
                         KeypadButton(
@@ -2637,7 +2660,7 @@ fun LandscapeCalculatorLayout(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             fontWeight = FontWeight.Bold,
                             shape = btnShape,
-                            fontSize = 22.sp
+                            fontSize = numFontSize
                         ) { viewModel.handleKeyPress("=") }
                     }
                 }
