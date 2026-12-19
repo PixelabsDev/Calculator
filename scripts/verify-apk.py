@@ -16,8 +16,14 @@ def verify(apk, tools):
     certs = subprocess.check_output(
         [tools / "apksigner", "verify", "--print-certs", apk], text=True
     )
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", certs, re.M)
-    if signers != [SIGNER]:
+    # Build Tools 37 labels certificates by signature scheme instead of signer number.
+    signers = re.findall(
+        r"^(?:Signer #\d+ |V\d+(?:\.\d+)? Signer(?: #\d+)?: )"
+        r"certificate SHA-256 digest: ([0-9a-fA-F]{64})$",
+        certs,
+        re.M,
+    )
+    if {signer.lower() for signer in signers} != {SIGNER}:
         raise SystemExit(f"{apk}: unexpected signer. Restore the GitHub release keystore.")
 
     manifest = subprocess.check_output([tools / "aapt", "dump", "badging", apk], text=True)

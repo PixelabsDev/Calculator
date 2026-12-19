@@ -22,6 +22,15 @@ class ReleaseTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 version_code("19.18.0", 191700, value)
 
+    def test_signer_formats_from_build_tools_36_and_37(self):
+        for prefix in ("Signer #1 ", "V3.0 Signer: "):
+            with self.subTest(prefix=prefix):
+                with patch("subprocess.check_output", side_effect=[
+                    f"{prefix}certificate SHA-256 digest: {apk['SIGNER']}",
+                    f"package: name='{apk['PACKAGE']}' versionCode='104'",
+                ]):
+                    self.assertEqual(apk["verify"](Path("candidate.apk"), Path("tools")), 104)
+
     def test_unexpected_signer_or_package_fails(self):
         for signer, package in (("0" * 64, apk["PACKAGE"]), (apk["SIGNER"], "other.app")):
             with self.subTest(signer=signer, package=package), self.assertRaises(SystemExit):
