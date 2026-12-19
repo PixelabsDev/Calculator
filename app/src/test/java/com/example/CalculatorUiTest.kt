@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.View
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -49,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.Calendar
 import kotlin.math.abs
 
 /**
@@ -281,6 +283,66 @@ class CalculatorUiTest {
     }
 
     @Test
+    fun historyFollowsDisplayPullAndHandleDismissesEmptyDrawer() {
+        runBlocking { AppDatabase.getDatabase(application).historyDao().deleteAllHistory() }
+        composeTestRule.setContent { CalculatorAppScreen(viewModel) }
+        val display = composeTestRule.onNodeWithTag("calculator_display")
+        val handle = composeTestRule.onNodeWithTag("history_bottom_handle")
+        val displayBounds = display.fetchSemanticsNode().boundsInRoot
+
+        display.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, height * 0.75f))
+        }
+        composeTestRule.waitForIdle()
+        val partial = handle.fetchSemanticsNode().boundsInRoot
+        assertTrue(partial.bottom > displayBounds.top && partial.bottom < displayBounds.bottom)
+        display.performTouchInput { up() }
+        composeTestRule.onNodeWithText("Your history is clean.").assertIsDisplayed()
+        assertTrue(handle.fetchSemanticsNode().boundsInRoot.top > displayBounds.bottom)
+        handle.performTouchInput { swipeDown() }
+        handle.assertDoesNotExist()
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        handle.performClick()
+        handle.assertDoesNotExist()
+        composeTestRule.onNodeWithTag("btn_1").assertIsDisplayed()
+    }
+
+    @Test
+    fun historyGroupsByLocalDayAndRestoresSelectedExpression() {
+        val older = Calendar.getInstance().apply { set(2020, Calendar.DECEMBER, 10, 12, 0) }
+        runBlocking {
+            val dao = AppDatabase.getDatabase(application).historyDao()
+            dao.deleteAllHistory()
+            dao.insertHistory(HistoryEntry(expression = "1+1", result = "2", timestamp = older.timeInMillis))
+            dao.insertHistory(HistoryEntry(expression = "2+2", result = "4", timestamp = older.timeInMillis + 1))
+            dao.insertHistory(HistoryEntry(expression = "3+3", result = "6"))
+        }
+        composeTestRule.setContent { CalculatorAppScreen(viewModel) }
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        val olderHeader = composeTestRule.onNodeWithText("December 10").fetchSemanticsNode().boundsInRoot
+        val todayHeader = composeTestRule.onNodeWithText("Today").fetchSemanticsNode().boundsInRoot
+        assertTrue(olderHeader.bottom <= composeTestRule.onNodeWithText("1+1").fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(todayHeader.top >= composeTestRule.onNodeWithText("2+2").fetchSemanticsNode().boundsInRoot.bottom)
+        composeTestRule.onNodeWithText("2+2").performClick()
+        composeTestRule.onNodeWithTag("history_list").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("2+2")
+    }
+
+    @Test
+    fun scientificToggleKeepsDisplayBoundsStable() {
+        composeTestRule.setContent { CalculatorAppScreen(viewModel) }
+        val display = composeTestRule.onNodeWithTag("calculator_display")
+        val before = display.fetchSemanticsNode().boundsInRoot
+        composeTestRule.onNodeWithTag("scientific_toggle").performClick()
+        composeTestRule.onNodeWithTag("btn_sin").assertIsDisplayed()
+        assertEquals(before, display.fetchSemanticsNode().boundsInRoot)
+        composeTestRule.onNodeWithTag("scientific_toggle").performClick()
+        composeTestRule.onNodeWithTag("btn_sin").assertDoesNotExist()
+        assertEquals(before, display.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
     fun testHistoryBottomUpLayout_andSwipeToCloseRestrictedToBottomHandle() {
         runBlocking {
             val dao = AppDatabase.getDatabase(application).historyDao()
@@ -435,7 +497,7 @@ class CalculatorUiTest {
                 numberBg = cs.surfaceContainerHigh
                 numberTxt = cs.onSurface
                 operatorBg = cs.secondaryContainer
-                equalsBg = cs.primaryContainer
+                equalsBg = cs.primary
                 rootView = LocalView.current
                 CalculatorAppScreen(viewModel = viewModel)
             }
@@ -458,7 +520,7 @@ class CalculatorUiTest {
         assertTrue("Expected btn_backspace background ($backBgSample) to match number key surfaceContainerHigh ($numberBg)", colorsApproxEqual(backBgSample, numberBg, 0.02f))
         assertFalse("Expected btn_backspace background ($backBgSample) not to match operator secondaryContainer ($operatorBg)", colorsApproxEqual(backBgSample, operatorBg, 0.02f))
         assertTrue("Expected $operatorTag background ($opBgSample) to match secondaryContainer ($operatorBg)", colorsApproxEqual(opBgSample, operatorBg, 0.02f))
-        assertTrue("Expected btn_= background ($eqBgSample) to stay primaryContainer ($equalsBg)", colorsApproxEqual(eqBgSample, equalsBg, 0.02f))
+        assertTrue("Expected btn_= background ($eqBgSample) to use primary ($equalsBg)", colorsApproxEqual(eqBgSample, equalsBg, 0.02f))
 
         // Verify BackspaceIcon stroke renders in numberBtnTxt (onSurface) inside central bounds
         assertTrue(
@@ -484,7 +546,7 @@ class CalculatorUiTest {
                 numberBg = cs.surfaceContainerHigh
                 secondaryBg = cs.secondaryContainer
                 onSecondaryTxt = cs.onSecondaryContainer
-                primaryBg = cs.primaryContainer
+                primaryBg = cs.primary
                 rootView = LocalView.current
                 CalculatorAppScreen(viewModel = viewModel)
             }
@@ -546,7 +608,7 @@ class CalculatorUiTest {
         val eqBounds = composeTestRule.onNodeWithTag("btn_=").fetchSemanticsNode().boundsInRoot
         val eqBgSample = sampleButtonBg(bitmap, eqBounds)
         assertTrue(
-            "Expected btn_= background ($eqBgSample) to stay primaryContainer ($primaryBg)",
+            "Expected btn_= background ($eqBgSample) to use primary ($primaryBg)",
             colorsApproxEqual(eqBgSample, primaryBg, 0.02f)
         )
         assertFalse(
@@ -617,7 +679,7 @@ class CalculatorUiTest {
     }
 
     @Test
-    fun testMaterial3Expressive_motionSchemeFloatingToolbarAndMorphingButtonsWork() = runBlocking {
+    fun testMaterial3Expressive_motionSchemeToolbarAndMorphingButtonsWork() = runBlocking {
         val dao = AppDatabase.getDatabase(application).historyDao()
         dao.deleteAllHistory()
         dao.insertHistory(
@@ -634,7 +696,7 @@ class CalculatorUiTest {
         composeTestRule.waitForIdle()
 
         assertEquals(MotionScheme.expressive(), activeScheme)
-        composeTestRule.onNodeWithTag("top_floating_toolbar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("top_toolbar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("history_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("theme_toggle_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("more_options_button").assertIsDisplayed()
@@ -707,6 +769,8 @@ class CalculatorUiTest {
         }
         composeTestRule.waitForIdle()
 
+        val input = composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true)
+        val inputBounds = input.fetchSemanticsNode().boundsInRoot
         composeTestRule.onNodeWithTag("land_scientific_toggle")
             .assertIsDisplayed()
             .assertTextEquals("Scientific")
@@ -721,6 +785,10 @@ class CalculatorUiTest {
 
         composeTestRule.onNodeWithTag("land_scientific_toggle").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("land_scientific_toggle").assertTextEquals("Basic")
+        assertEquals(inputBounds, input.fetchSemanticsNode().boundsInRoot)
+        composeTestRule.onNodeWithTag("calculator_display").performTouchInput { swipeDown() }
+        composeTestRule.onNodeWithTag("history_bottom_handle").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("land_scientific_toggle").assertTextEquals("Basic")
     }
 
@@ -740,7 +808,7 @@ class CalculatorUiTest {
                 val cs = MaterialTheme.colorScheme
                 numberBg = cs.surfaceContainerHigh
                 secondaryBg = cs.secondaryContainer
-                primaryBg = cs.primaryContainer
+                primaryBg = cs.primary
                 keypadBg = cs.surface
                 rootView = LocalView.current
                 CalculatorAppScreen(viewModel = viewModel)

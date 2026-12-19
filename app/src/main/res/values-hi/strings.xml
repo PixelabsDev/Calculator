@@ -12,6 +12,8 @@
     <!-- History Screen & Bottom Sheet -->
     <string name="history_title">इतिहास</string>
     <string name="history_empty_state">आपका इतिहास साफ़ है।</string>
+    <string name="history_today">आज</string>
+    <string name="history_return_to_keypad">कीपैड पर वापस जाएँ</string>
     <string name="history_current_expression">वर्तमान व्यंजक</string>
     <string name="history_clear_confirm">इतिहास साफ़ करें?</string>
     <string name="action_clear">साफ़ करें</string>
