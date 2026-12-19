@@ -1451,8 +1451,8 @@ fun KeypadButton(
             iconContent()
         } else {
             val effectiveFontSize = when {
-                label.length >= 4 -> minOf(fontSize, 13.sp)
-                label.length >= 3 && label != "( )" -> minOf(fontSize, 16.sp)
+                label.length >= 4 -> fontSize.value.coerceAtMost(13f).sp
+                label.length >= 3 && label != "( )" -> fontSize.value.coerceAtMost(16f).sp
                 else -> fontSize
             }
 
