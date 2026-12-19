@@ -73,11 +73,21 @@ jobs:
       # =========================================================================
       # 1. DYNAMIC VERSIONING & AUTOMATED CHANGELOG
       # =========================================================================
+      - name: Read the last published GitHub APK
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern '*-universal.apk' --output "$RUNNER_TEMP/previous.apk"
+          code=$(python3 scripts/verify-apk.py "$RUNNER_TEMP/previous.apk")
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
       - name: Compute Dynamic Semantic Version & Version Code
         id: versioning
         env:
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          PREVIOUS_VERSION_CODE: ${{ steps.baseline.outputs.code }}
         run: python3 scripts/compute-version.py
 
       - name: Generate Changelog & Play Store Release Notes
@@ -120,21 +130,19 @@ jobs:
       # =========================================================================
       - name: Prepare Isolated Signing Keystore
         id: keystore
+        env:
+          ENCODED_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
         run: |
-          KEYSTORE_DIR="${{ runner.temp }}/keystore"
-          mkdir -p "$KEYSTORE_DIR"
-          KEYSTORE_FILE="$KEYSTORE_DIR/release.jks"
-          
-          ENCODED_KEYSTORE="${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}"
-          if [ -n "$ENCODED_KEYSTORE" ]; then
-            echo "Decoding upload keystore from GitHub Secrets into isolated temp runner..."
-            echo "$ENCODED_KEYSTORE" | base64 --decode > "$KEYSTORE_FILE"
-          else
-            echo "::warning::Production keystore secret not found! Generating fallback temporary keystore..."
-            keytool -genkey -v -keystore "$KEYSTORE_FILE" -alias upload -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Build,O=Pixelabs,C=US"
+          if [ -z "$ENCODED_KEYSTORE" ]; then
+            echo "::error::Missing GitHub release keystore. Restore ANDROID_KEYSTORE_BASE64 or KEYSTORE_BASE64."
+            exit 1
           fi
-          chmod 600 "$KEYSTORE_FILE"
-          echo "keystore_path=$KEYSTORE_FILE" >> $GITHUB_OUTPUT
+          umask 077
+          mkdir -p "$RUNNER_TEMP/keystore"
+          KEYSTORE_FILE="$RUNNER_TEMP/keystore/release.jks"
+          printf '%s' "$ENCODED_KEYSTORE" | base64 --decode > "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
 
       # =========================================================================
       # 4. BUILD RELEASE APP BUNDLE (.AAB) & GENERATE NATIVE DEBUG SYMBOLS
@@ -181,6 +189,10 @@ jobs:
       # 6. UNIVERSAL APK GENERATION VIA BUNDLETOOL
       # =========================================================================
       - name: Generate Universal Release APK via Bundletool
+        env:
+          STORE_PASS: ${{ secrets.STORE_PASSWORD || 'android' }}
+          KEY_AL: ${{ secrets.KEY_ALIAS || 'upload' }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD || 'android' }}
         run: |
           BUNDLETOOL_VERSION="1.17.2"
           BUNDLETOOL_JAR="${{ runner.temp }}/bundletool.jar"
@@ -192,10 +204,6 @@ jobs:
           OUTPUT_APK_DIR="app/build/outputs/apk/release"
           mkdir -p "$OUTPUT_APK_DIR"
           UNIVERSAL_APK="$OUTPUT_APK_DIR/calculator-v${{ steps.versioning.outputs.version_name }}-universal.apk"
-          
-          STORE_PASS="${{ secrets.STORE_PASSWORD || 'android' }}"
-          KEY_AL="${{ secrets.KEY_ALIAS || 'upload' }}"
-          KEY_PASS="${{ secrets.KEY_PASSWORD || 'android' }}"
           
           java -jar "$BUNDLETOOL_JAR" build-apks \
             --bundle="$AAB_FILE" \
@@ -251,13 +259,8 @@ jobs:
             echo "apkanalyzer commandline tool not found; skipping permission inspection."
           fi
           
-          # Cryptographic signature verification
-          APKSIGNER=$(which apksigner 2>/dev/null || find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | head -n 1)
-          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            echo "Verifying cryptographic APK signature integrity..."
-            "$APKSIGNER" verify --verbose "$UNIVERSAL_APK"
-            echo "Signature verification passed."
-          fi
+          python3 scripts/verify-apk.py "$UNIVERSAL_APK" \
+            --previous "$RUNNER_TEMP/previous.apk" --expected-code "$VERSION_CODE"
           echo "Binary and attack surface watchdog passed with 0 violations."
           echo "===================================================================="
 
@@ -283,6 +286,12 @@ jobs:
             rm -rf "$KEYSTORE_DIR"
             echo "Keystore cleanup verified."
           fi
+
+      - name: Verify in-place upgrade from the last GitHub release
+        uses: ./.github/actions/test-apk-update
+        with:
+          previous: ${{ runner.temp }}/previous.apk
+          candidate: app/build/outputs/apk/release/calculator-v${{ steps.versioning.outputs.version_name }}-universal.apk
 
       # =========================================================================
       # 10. LOCATE PROGUARD MAPPING & NATIVE DEBUG SYMBOLS

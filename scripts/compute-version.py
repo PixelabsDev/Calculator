@@ -78,16 +78,20 @@ def compute_semver(base_tag):
     else:
         return f"{major}.{minor}.{patch + 1}"
 
-def compute_version_code():
-    count_str = run_git(["rev-list", "--count", "HEAD"])
-    try:
-        commit_count = int(count_str)
-    except ValueError:
-        commit_count = 1
-    
-    # Ensure versionCode exceeds previous Play Store versions (max seen was 19)
-    # Using commit_count + 10 ensures strict monotonicity while staying > 19
-    return max(20, commit_count + 10)
+def compute_version_code(version_name, previous_code, override=None):
+    # Keep releases above the 19.9.2 (190902) Gradle/F-Droid baseline and
+    # above any manually assigned version code in the last GitHub release.
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version_name):
+        raise ValueError("Expected version_name in MAJOR.MINOR.PATCH format")
+    major, minor, patch = map(int, version_name.split("."))
+    minimum = max(190902, previous_code) + 1
+    code = max(minimum, major * 10000 + minor * 100 + patch)
+    if override and override.strip():
+        code = int(override)
+    if not minimum <= code <= 2100000000:
+        raise ValueError(f"version_code must be between {minimum} and 2100000000")
+    return code
+
 
 def main():
     # Check overrides from environment or workflow dispatch inputs
@@ -101,13 +105,8 @@ def main():
     else:
         version_name = compute_semver(latest_tag)
 
-    if override_code and override_code.strip():
-        try:
-            version_code = int(override_code.strip())
-        except ValueError:
-            version_code = compute_version_code()
-    else:
-        version_code = compute_version_code()
+    previous_code = int(os.environ.get("PREVIOUS_VERSION_CODE", "0"))
+    version_code = compute_version_code(version_name, previous_code, override_code)
 
     tag_name = f"v{version_name}"
 
