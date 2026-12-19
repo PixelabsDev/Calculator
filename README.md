@@ -34,7 +34,13 @@ Pixelabs Calculator is officially published and live in **Production** on Google
 |---|---|---|---|
 | **Google Play** | **Production (Public Live)** | [**Get it on Google Play**](https://play.google.com/store/apps/details?id=com.aistudio.calculator.gtypxz)<br>`com.aistudio.calculator.gtypxz` | **Rated for 3+** |
 | **Pixelabs F-Droid** | Official FOSS Repository | [**fdroid.pixelabs.in**](https://fdroid.pixelabs.in/)<br>Fingerprint: `3C3E9EF8F74E8E057FA0EA4965D19DE1E6A223719D0B2D6870FDC59F6B20B55E` | Open Source |
-| **GitHub Releases** | Direct Artifacts | [**Releases**](https://github.com/PixelabsDev/Calculator-/releases)<br>Universal `.apk`, Release `.aab`, mapping, symbols | FOSS |
+| **GitHub Releases** | Direct Artifacts | [**Releases**](https://github.com/PixelabsDev/Calculator/releases)<br>Universal `.apk`, Release `.aab`, mapping, symbols | FOSS |
+
+### Updating an existing installation
+
+For a GitHub installation, download the newest `calculator-v…-universal.apk` from [GitHub Releases](https://github.com/PixelabsDev/Calculator/releases/latest). Open it and choose **Update**. Keep the existing installation to preserve its history.
+
+For Google Play or F-Droid installations, update through the original channel. Other distributors and Actions debug builds may use different signing keys. If Android rejects an update, record the installed version, its source, the new APK filename and the exact installer error before considering removal. Uninstalling clears local data.
 
 > [!NOTE]
 > Pixelabs Calculator is officially published under developer name **PixelabsDev** on Google Play. It features strict 100% offline mathematical execution, zero background analytics, zero advertising SDKs, and full Google Play policy compliance.
@@ -159,7 +165,7 @@ flowchart TD
 The production pipeline enforces an enterprise fail-fast architecture across 14 dedicated steps and 6 strict quality gates:
 
 1. **Automated Dynamic Versioning & Changelog**:
-   - `versionCode` is monotonically computed from git history and existing release tags (`git tag -l "v*"`).
+   - The default `versionCode` is `major × 10000 + minor × 100 + patch`, raised when needed to exceed both the previous GitHub APK and the Gradle baseline of 190902. Manual codes must also exceed both values.
    - `versionName` dynamically follows Semantic Versioning (`MAJOR.MINOR.PATCH`) deduced from Conventional Commits (`feat` $\to$ minor, `fix` $\to$ patch, `BREAKING CHANGE` $\to$ major).
    - Generates release notes and Google Play `whatsnew` distribution files automatically.
 
@@ -176,6 +182,7 @@ The production pipeline enforces an enterprise fail-fast architecture across 14 
    - **Debug Symbols & Deobfuscation**: Packages R8 `mapping.txt` and native debug symbols (`ndk.debugSymbolLevel = FULL`) for Google Play crash and ANR diagnostics.
    - **Bundletool Universal APK**: Generates a standalone universal sideload APK for testing across all Android device architectures (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
    - **Software Bill of Materials (SBOM)**: Produces runtime dependency documentation for supply chain transparency.
+   - **Update compatibility**. Restore the original keystore in `ANDROID_KEYSTORE_BASE64` or `KEYSTORE_BASE64` if missing. The workflow checks the APK package, pinned signing certificate and increasing version code, then installs the previous GitHub APK and updates it on Android 15 before publishing. Never generate a replacement keystore for an existing installation.
    - **Ephemeral Keystore Shredding**: Injected signing keystore is permanently overwritten and shredded (`shred -u -z`) from runner memory and disk immediately post-build.
    - **SLSA Provenance**: Cryptographically signs and attests build provenance for tamper-proof software supply chain security.
 

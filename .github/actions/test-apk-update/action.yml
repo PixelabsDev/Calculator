@@ -1,0 +1,27 @@
+name: Test Android APK update
+description: Install the previous GitHub APK and update it in place on a clean Android 15 emulator.
+inputs:
+  previous:
+    description: Previous universal APK
+    required: true
+  candidate:
+    description: New universal APK
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Enable KVM on the hosted runner
+      shell: bash
+      run: |
+        sudo chgrp "$(id -gn)" /dev/kvm
+        sudo chmod g+rw /dev/kvm
+    - name: Install and update without uninstalling or allowing downgrades
+      uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+      env:
+        PREVIOUS_APK: ${{ inputs.previous }}
+        CANDIDATE_APK: ${{ inputs.candidate }}
+      with:
+        api-level: 35
+        arch: x86_64
+        target: default
+        script: bash scripts/test-apk-update.sh "$PREVIOUS_APK" "$CANDIDATE_APK"

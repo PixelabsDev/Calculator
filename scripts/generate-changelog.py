@@ -81,7 +81,7 @@ def main():
     md_lines = [
         f"# Release v{version_name}",
         "",
-        "Pixelabs Android Calculator Release with upgraded enterprise CI/CD pipeline, offline privacy enhancements, and UI polish.",
+        "For a GitHub install, download the **universal.apk** asset below and choose **Update**. If you installed from Google Play or F-Droid, update there to keep the same signing key. Uninstalling clears local history.",
         ""
     ]
 
