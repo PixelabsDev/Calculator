@@ -12,6 +12,8 @@
     <!-- History Screen & Bottom Sheet -->
     <string name="history_title">Historique</string>
     <string name="history_empty_state">Votre historique est vide.</string>
+    <string name="history_today">Aujourd’hui</string>
+    <string name="history_return_to_keypad">Revenir au clavier</string>
     <string name="history_current_expression">Expression actuelle</string>
     <string name="history_clear_confirm">Effacer l\'historique ?</string>
     <string name="action_clear">Effacer</string>

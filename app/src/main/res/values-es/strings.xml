@@ -12,6 +12,8 @@
     <!-- History Screen & Bottom Sheet -->
     <string name="history_title">Historial</string>
     <string name="history_empty_state">Tu historial está vacío.</string>
+    <string name="history_today">Hoy</string>
+    <string name="history_return_to_keypad">Volver al teclado</string>
     <string name="history_current_expression">Expresión actual</string>
     <string name="history_clear_confirm">¿Borrar el historial?</string>
     <string name="action_clear">Borrar</string>

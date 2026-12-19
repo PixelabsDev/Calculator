@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.net.Uri
 import android.text.TextPaint
 import androidx.core.net.toUri
 import android.os.Build
@@ -18,22 +17,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -46,13 +41,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -60,13 +53,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.magnifier
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -77,12 +69,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -99,9 +88,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,7 +102,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -139,6 +125,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -151,6 +138,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -162,25 +150,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.calculator.CalculatorViewModel
 import com.example.calculator.DisplayTypographyScaler
 import com.example.calculator.ExpressionFormatter
 import com.example.calculator.ThousandsOutputTransformation
-import com.example.data.HistoryEntry
 import com.example.report.ReportIssueDialog
 import com.example.ui.theme.MyApplicationTheme
 import java.util.Locale
-
-val LocalButtonAspectRatio = compositionLocalOf { 1f }
 
 @Immutable
 data class CalculatorColors(
@@ -232,12 +215,7 @@ class MainActivity : ComponentActivity() {
 
 private fun resolveDisplayLocale(configuration: Configuration): Locale {
     val defaultLocale = Locale.getDefault()
-    val configLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        if (!configuration.locales.isEmpty) configuration.locales[0] else null
-    } else {
-        @Suppress("DEPRECATION")
-        configuration.locale
-    }
+    val configLocale = if (!configuration.locales.isEmpty) configuration.locales[0] else null
     return if (configLocale != null &&
         defaultLocale.language == Locale.ENGLISH.language &&
         configLocale.language != Locale.ENGLISH.language
@@ -252,7 +230,6 @@ private fun resolveDisplayLocale(configuration: Configuration): Locale {
 @Composable
 fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val context = LocalContext.current
-    val input by viewModel.inputState.collectAsState()
     val inputFieldValue by viewModel.inputFieldState.collectAsState()
     val keypadEventCounter by viewModel.keypadEventCounter.collectAsState()
     val cursorDismissSignal by viewModel.cursorDismissSignal.collectAsState()
@@ -268,7 +245,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val historyList by viewModel.historyState.collectAsState()
     val isScreenshotBlocked by viewModel.isScreenshotBlocked.collectAsState()
 
-    var showHistoryDrawer by remember { mutableStateOf(false) }
+    val history = rememberHistoryDrawerState()
+    val showHistoryDrawer = history.isOpen
     var showMenu by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
@@ -307,8 +285,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
             scientificBtnTxt = colorScheme.onSecondaryContainer,
             clearBtnBg = colorScheme.secondaryContainer,
             clearBtnTxt = colorScheme.onSecondaryContainer,
-            equalsBtnBg = colorScheme.primaryContainer,
-            equalsBtnTxt = colorScheme.onPrimaryContainer,
+            equalsBtnBg = colorScheme.primary,
+            equalsBtnTxt = colorScheme.onPrimary,
             activeToggleBg = colorScheme.primary,
             activeToggleTxt = colorScheme.onPrimary,
             icon = colorScheme.onSurface,
@@ -320,15 +298,6 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
 
         val displayBgColor = calcColors.displayBg
         val appBgColor = calcColors.appBg
-        val keypadBgColor = calcColors.keypadBg
-        val numberBtnBg = calcColors.numberBtnBg
-        val numberBtnTxt = calcColors.numberBtnTxt
-        val operatorBtnBg = calcColors.operatorBtnBg
-        val operatorBtnTxt = calcColors.operatorBtnTxt
-        val scientificBtnBg = calcColors.scientificBtnBg
-        val scientificBtnTxt = calcColors.scientificBtnTxt
-        val equalsBtnBg = calcColors.equalsBtnBg
-        val equalsBtnTxt = calcColors.equalsBtnTxt
         val iconColor = calcColors.icon
 
         val expressionFocusRequester = remember { FocusRequester() }
@@ -343,19 +312,14 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
         }
 
         BackHandler(enabled = showHistoryDrawer) {
-            showHistoryDrawer = false
+            history.moveTo(false)
         }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = appBgColor,
-        contentWindowInsets = WindowInsets.safeDrawing
-    ) { padding ->
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(appBgColor)
-    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = appBgColor,
+            contentWindowInsets = WindowInsets.safeDrawing
+        ) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -363,11 +327,9 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
             ) {
                 val vibrate = rememberVibrator()
                 val historyDesc = stringResource(R.string.desc_history)
-                val historyClearDesc = stringResource(R.string.menu_clear_history)
                 val toggleThemeDesc = stringResource(R.string.desc_toggle_theme)
                 val moreOptionsDesc = stringResource(R.string.desc_more_options)
 
-                // 1. Top Bar Navigation (Material 3 Expressive floating toolbar & morphing history toggle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -375,48 +337,29 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val historyBtnColors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                        containerColor = colorScheme.surfaceContainerHigh,
-                        contentColor = iconColor,
-                        checkedContainerColor = colorScheme.secondaryContainer,
-                        checkedContentColor = colorScheme.onSecondaryContainer
-                    )
-                    FilledTonalIconToggleButton(
+                    IconToggleButton(
                         checked = showHistoryDrawer,
                         onCheckedChange = { next ->
                             vibrate(false)
-                            showHistoryDrawer = next
+                            history.moveTo(next)
                         },
-                        shapes = IconButtonDefaults.toggleableShapes(),
-                        colors = historyBtnColors,
                         modifier = Modifier
-                            .then(if (!isPortrait) Modifier.size(44.dp) else Modifier)
+                            .size(48.dp)
                             .semantics { contentDescription = historyDesc }
                             .testTag("history_button")
                     ) {
-                        HistoryIcon(
-                            color = if (showHistoryDrawer) colorScheme.onSecondaryContainer else iconColor
-                        )
+                        HistoryIcon(color = if (showHistoryDrawer) colorScheme.primary else iconColor)
                     }
 
-                    HorizontalFloatingToolbar(
-                        expanded = true,
-                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                            toolbarContainerColor = colorScheme.surfaceContainerHigh,
-                            toolbarContentColor = iconColor
-                        ),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                        expandedShadowElevation = 0.dp,
-                        collapsedShadowElevation = 0.dp,
-                        modifier = Modifier
-                            .height(if (isPortrait) 52.dp else 44.dp)
-                            .testTag("top_floating_toolbar")
+                    Row(
+                        modifier = Modifier.testTag("top_toolbar"),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
                             onClick = { viewModel.toggleThemeMode() },
-                            shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier
-                                .then(if (!isPortrait) Modifier.size(44.dp) else Modifier)
+                                .size(48.dp)
                                 .semantics { contentDescription = toggleThemeDesc }
                                 .testTag("theme_toggle_button")
                         ) {
@@ -430,9 +373,8 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         Box {
                             IconButton(
                                 onClick = { showMenu = true },
-                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier
-                                    .then(if (!isPortrait) Modifier.size(44.dp) else Modifier)
+                                    .size(48.dp)
                                     .semantics { contentDescription = moreOptionsDesc }
                                     .testTag("more_options_button")
                             ) {
@@ -537,801 +479,196 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                     }
                 }
 
-                val motionScheme = MaterialTheme.motionScheme
-                AnimatedContent(
-                    targetState = showHistoryDrawer,
-                    transitionSpec = {
-                        if (targetState) {
-                            // Opening History: Material 3 Expressive spatial slide down + effects fade in
-                            (slideInVertically(
-                                animationSpec = motionScheme.defaultSpatialSpec(),
-                                initialOffsetY = { -it }
-                            ) + fadeIn(
-                                animationSpec = motionScheme.defaultEffectsSpec()
-                            )).togetherWith(
-                                slideOutVertically(
-                                    animationSpec = motionScheme.defaultSpatialSpec(),
-                                    targetOffsetY = { it / 3 }
-                                ) + fadeOut(
-                                    animationSpec = motionScheme.fastEffectsSpec()
-                                )
-                            )
-                        } else {
-                            // Closing History: Material 3 Expressive spatial slide up + smooth fade in
-                            (slideInVertically(
-                                animationSpec = motionScheme.defaultSpatialSpec(),
-                                initialOffsetY = { it / 3 }
-                            ) + fadeIn(
-                                animationSpec = motionScheme.defaultEffectsSpec()
-                            )).togetherWith(
-                                slideOutVertically(
-                                    animationSpec = motionScheme.defaultSpatialSpec(),
-                                    targetOffsetY = { -it }
-                                ) + fadeOut(
-                                    animationSpec = motionScheme.fastEffectsSpec()
-                                )
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    label = "historyPageTransition"
-                ) { isHistoryOpen ->
-                    if (isHistoryOpen) {
-                        // Full Screen History View; vertical drag-to-close is restricted to the bottom handle container
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(appBgColor)
-                        ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
-                        ) {
-                            if (historyList.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.history_title),
-                                        style = MaterialTheme.typography.titleMediumEmphasized.copy(
-                                            color = colorScheme.onSurfaceVariant
-                                        )
-                                    )
-
-                                    FilledTonalIconButton(
-                                        onClick = { showClearHistoryDialog = true },
-                                        shapes = IconButtonDefaults.shapes(),
-                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                            containerColor = colorScheme.secondaryContainer,
-                                            contentColor = colorScheme.onSecondaryContainer
-                                        ),
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .semantics {
-                                                contentDescription = historyClearDesc
-                                            }
-                                            .testTag("history_clear_button")
-                                    ) {
-                                        TrashIcon(
-                                            color = colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .testTag("history_list"),
-                                    reverseLayout = true,
-                                    verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.Bottom),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    items(historyList, key = { it.id }) { item ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    viewModel.setInput(item.expression)
-                                                    showHistoryDrawer = false
-                                                }
-                                                .padding(vertical = 4.dp),
-                                            horizontalAlignment = Alignment.End
-                                        ) {
-                                            Text(
-                                                text = ExpressionFormatter.formatForDisplay(item.expression, currentLocale),
-                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                    color = colorScheme.onSurfaceVariant,
-                                                    fontSize = 20.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                textAlign = TextAlign.End,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = ExpressionFormatter.formatResultForDisplay(item.result, currentLocale),
-                                                style = MaterialTheme.typography.headlineLargeEmphasized.copy(
-                                                    color = colorScheme.onSurface,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = if (item.result.length > 12) 24.sp else 32.sp,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                textAlign = TextAlign.End,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.history_empty_state),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            color = colorScheme.onSurfaceVariant
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        // Pinned Bottom Sheet for "Current expression" with responsive drag handle physics & single-line auto-scaling
-                        var handleDragOffset by remember { mutableFloatStateOf(0f) }
-                        val animatedHandleOffset by animateFloatAsState(
-                            targetValue = handleDragOffset,
-                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                            label = "sheetHandleDragOffset"
-                        )
-
-                        val rawPreviewText = if (displayPreview.isNotEmpty()) displayPreview else if (input.isNotEmpty()) input else "0"
-                        val currentPreviewText = remember(rawPreviewText, currentLocale) {
-                            ExpressionFormatter.formatResultForDisplay(rawPreviewText, currentLocale)
-                        }
-                        val bottomPreviewScroll = rememberScrollState()
-                        LaunchedEffect(currentPreviewText) {
-                            if (currentPreviewText.isNotEmpty()) {
-                                bottomPreviewScroll.animateScrollTo(bottomPreviewScroll.maxValue)
-                            }
-                        }
-
-                        // Auto-scaling font size for large exponents / long expressions to prevent overflow
-                        val bottomPreviewFontSize = when {
-                            currentPreviewText.length <= 7 -> 30.sp
-                            currentPreviewText.length <= 11 -> 24.sp
-                            currentPreviewText.length <= 15 -> 19.sp
-                            currentPreviewText.length <= 20 -> 16.sp
-                            else -> 13.sp
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .offset { IntOffset(0, animatedHandleOffset.roundToInt()) }
-                                .testTag("history_bottom_handle")
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = { handleDragOffset = 0f },
-                                        onDragEnd = {
-                                            if (handleDragOffset < -35f || handleDragOffset > 45f) {
-                                                showHistoryDrawer = false
-                                            }
-                                            handleDragOffset = 0f
-                                        },
-                                        onDragCancel = { handleDragOffset = 0f },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            handleDragOffset += dragAmount
-                                            change.consume()
-                                            if (handleDragOffset < -70f || handleDragOffset > 90f) {
-                                                showHistoryDrawer = false
-                                            }
-                                        }
-                                    )
-                                }
-                                .clickable { showHistoryDrawer = false },
-                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                            color = colorScheme.surfaceContainerHigh
-                        ) {
-                            Column(
+                val focusManager = LocalFocusManager.current
+                LaunchedEffect(showHistoryDrawer) {
+                    if (showHistoryDrawer) focusManager.clearFocus(force = true)
+                }
+                Box(
+                    Modifier.fillMaxSize().clipToBounds()
+                        .onSizeChanged { history.heightPx = it.height.coerceAtLeast(1).toFloat() }
+                ) {
+                    // Keep the editor, scroll positions and keypad measured throughout the drag.
+                    val calculator = if (showHistoryDrawer) Modifier.clearAndSetSemantics {} else Modifier
+                    val pullDown = Modifier.historyDrag(history).testTag("calculator_display")
+                    if (isPortrait) {
+                        Column(calculator.fillMaxSize()) {
+                            // Material You Expressive Display Card (ergonomic center-bottom anchor)
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp)
+                                    .weight(0.31f)
+                                    .then(pullDown)
+                                    .padding(horizontal = 12.dp),
+                                shape = MaterialTheme.shapes.extraLarge,
+                                color = displayBgColor
                             ) {
-                                // Drag handle pill indicator
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterHorizontally)
-                                        .width(36.dp)
-                                        .height(4.dp)
-                                        .clip(CircleShape)
-                                        .background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
-                                )
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.history_current_expression),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            color = colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(end = 12.dp)
-                                    )
-
-                                    Box(
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    Column(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .horizontalScroll(bottomPreviewScroll),
-                                        contentAlignment = Alignment.CenterEnd
+                                            .fillMaxSize()
+                                            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                                        horizontalAlignment = Alignment.End
                                     ) {
-                                        Text(
-                                            text = currentPreviewText,
-                                            style = MaterialTheme.typography.headlineLarge.copy(
-                                                fontSize = bottomPreviewFontSize,
-                                                color = colorScheme.onSurface,
-                                                fontWeight = FontWeight.SemiBold,
+                                        Spacer(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(0.55f)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) { history.moveTo(true) }
+                                        )
+
+                                        CalculatorExpressionDisplay(
+                                            fieldValue = inputFieldValue,
+                                            keypadEventCounter = keypadEventCounter,
+                                            cursorDismissSignal = cursorDismissSignal,
+                                            isResultState = isResultState,
+                                            isCursorVisible = isCursorVisible,
+                                            activeLocale = currentLocale,
+                                            onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
+                                            onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
+                                            previewResult = displayPreview,
+                                            inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
+                                            resultSizeTiers = DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP,
+                                            previewSizeTiers = DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP,
+                                            inputBaseStyle = MaterialTheme.typography.displayLarge.copy(
+                                                fontWeight = FontWeight.Normal,
                                                 fontFeatureSettings = "tnum"
                                             ),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            textAlign = TextAlign.End,
-                                            fontFamily = FontFamily.SansSerif
+                                            resultBaseStyle = MaterialTheme.typography.displayLargeEmphasized.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            previewBaseStyle = MaterialTheme.typography.headlineLarge.copy(
+                                                fontWeight = FontWeight.Normal,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            textColor = calcColors.displayText,
+                                            placeholderColor = calcColors.displayPlaceholder,
+                                            previewColor = calcColors.displayPreview.copy(alpha = 0.78f),
+                                            cursorColor = calcColors.cursor,
+                                            focusRequester = expressionFocusRequester,
+                                            onEditableAttachedChange = { isEditableAttached = it },
+                                            onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
+                                            onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentVerticalArrangement = Arrangement.Center,
+                                            spaceBetweenInputAndPreview = 8.dp
+                                        )
+
+                                        Spacer(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(0.22f)
+                                        )
+                                    }
+
+                                    EvaluationWavyIndicator(
+                                        isEvaluating = isEvaluating,
+                                        indicatorColor = calcColors.cursor,
+                                        trackColor = calcColors.displayBg,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            // Expressive Chevron Expand Toggle & Mode Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val scientificToggleDesc = stringResource(
+                                    if (isScientificExpanded) R.string.desc_collapse_scientific else R.string.desc_expand_scientific
+                                )
+                                IconButton(
+                                    onClick = {
+                                        vibrate(false)
+                                        viewModel.toggleScientific()
+                                    },
+                                    shapes = IconButtonDefaults.shapes(),
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        containerColor = if (isScientificExpanded) colorScheme.secondaryContainer else Color.Transparent,
+                                        contentColor = if (isScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .semantics { contentDescription = scientificToggleDesc }
+                                        .testTag("scientific_toggle")
+                                ) {
+                                    ChevronIcon(
+                                        isExpanded = isScientificExpanded,
+                                        color = if (isScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                if (isRadMode) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            text = "RAD",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmallEmphasized.copy(
+                                                color = colorScheme.onSecondaryContainer
+                                            )
                                         )
                                     }
                                 }
                             }
+
+                            PortraitKeypad(
+                                viewModel = viewModel,
+                                calcColors = calcColors,
+                                isScientificExpanded = isScientificExpanded,
+                                isRadMode = isRadMode,
+                                isInvMode = isInvMode,
+                                decimalSeparator = decimalSeparator,
+                                modifier = Modifier.weight(0.69f)
+                            )
                         }
+                    } else {
+                        // Dedicated Landscape Calculator View
+                        LandscapeCalculatorLayout(
+                            viewModel = viewModel,
+                            inputFieldValue = inputFieldValue,
+                            result = displayPreview,
+                            modifier = calculator,
+                            displayModifier = pullDown,
+                            isRadMode = isRadMode,
+                            isInvMode = isInvMode,
+                            isResultState = isResultState,
+                            isEvaluating = isEvaluating,
+                            isCursorVisible = isCursorVisible,
+                            activeLocale = currentLocale,
+                            decimalSeparator = decimalSeparator,
+                            colors = calcColors,
+                            focusRequester = expressionFocusRequester,
+                            onEditableAttachedChange = { isEditableAttached = it }
+                        )
                     }
-                } else {
-                    if (isPortrait) {
-                        // Standard Portrait Calculator View with swipe-down-to-history gesture
-                        var calcSwipeDownAccumulator by remember { mutableFloatStateOf(0f) }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = { calcSwipeDownAccumulator = 0f },
-                                        onDragEnd = {
-                                            if (calcSwipeDownAccumulator > 50f) {
-                                                showHistoryDrawer = true
-                                            }
-                                            calcSwipeDownAccumulator = 0f
-                                        },
-                                        onDragCancel = { calcSwipeDownAccumulator = 0f },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            if (dragAmount > 0) {
-                                                calcSwipeDownAccumulator += dragAmount
-                                                if (calcSwipeDownAccumulator > 120f) {
-                                                    showHistoryDrawer = true
-                                                    change.consume()
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
-                        ) {
-                        // Material You Expressive Display Card (ergonomic center-bottom anchor)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 148.dp)
-                                .padding(horizontal = 12.dp),
-                            shape = MaterialTheme.shapes.extraLarge,
-                            color = displayBgColor
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    Spacer(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(0.55f)
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null
-                                            ) { showHistoryDrawer = true }
-                                    )
-
-                                    CalculatorExpressionDisplay(
-                                        fieldValue = inputFieldValue,
-                                        keypadEventCounter = keypadEventCounter,
-                                        cursorDismissSignal = cursorDismissSignal,
-                                        isResultState = isResultState,
-                                        isCursorVisible = isCursorVisible,
-                                        activeLocale = currentLocale,
-                                        onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
-                                        onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
-                                        previewResult = displayPreview,
-                                        inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
-                                        resultSizeTiers = DisplayTypographyScaler.PORTRAIT_RESULT_SIZES_SP,
-                                        previewSizeTiers = DisplayTypographyScaler.PORTRAIT_PREVIEW_SIZES_SP,
-                                        inputBaseStyle = MaterialTheme.typography.displayLarge.copy(
-                                            fontWeight = FontWeight.Normal,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        resultBaseStyle = MaterialTheme.typography.displayLargeEmphasized.copy(
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        previewBaseStyle = MaterialTheme.typography.headlineLarge.copy(
-                                            fontWeight = FontWeight.Normal,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        textColor = calcColors.displayText,
-                                        placeholderColor = calcColors.displayPlaceholder,
-                                        previewColor = calcColors.displayPreview.copy(alpha = 0.78f),
-                                        cursorColor = calcColors.cursor,
-                                        focusRequester = expressionFocusRequester,
-                                        onEditableAttachedChange = { isEditableAttached = it },
-                                        onDisplayFitConfigChanged = viewModel::updateDisplayFitConfig,
-                                        onVerifyFittedWidths = viewModel::ensureResultFitsWidth,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentVerticalArrangement = Arrangement.Center,
-                                        spaceBetweenInputAndPreview = 8.dp
-                                    )
-
-                                    Spacer(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(0.22f)
-                                    )
-                                }
-
-                                EvaluationWavyIndicator(
-                                    isEvaluating = isEvaluating,
-                                    indicatorColor = calcColors.cursor,
-                                    trackColor = calcColors.displayBg,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        // Expressive Chevron Expand Toggle & Mode Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val scientificToggleDesc = stringResource(
-                                if (isScientificExpanded) R.string.desc_collapse_scientific else R.string.desc_expand_scientific
-                            )
-                            IconButton(
-                                onClick = {
-                                    vibrate(false)
-                                    viewModel.toggleScientific()
-                                },
-                                shapes = IconButtonDefaults.shapes(),
-                                colors = IconButtonDefaults.iconButtonColors(
-                                    containerColor = if (isScientificExpanded) colorScheme.secondaryContainer else Color.Transparent,
-                                    contentColor = if (isScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .semantics { contentDescription = scientificToggleDesc }
-                                    .testTag("scientific_toggle")
-                            ) {
-                                ChevronIcon(
-                                    isExpanded = isScientificExpanded,
-                                    color = if (isScientificExpanded) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            if (isRadMode) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colorScheme.secondaryContainer
-                                ) {
-                                    Text(
-                                        text = "RAD",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmallEmphasized.copy(
-                                            color = colorScheme.onSecondaryContainer
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                // 4. Keyboard Section: Expressive spring physics layout transitions
-                val targetAspectRatio = if (isScientificExpanded && isPortrait) 1.85f else 1.05f
-                val targetKeypadSpacing = if (isScientificExpanded && isPortrait) 6.dp else 12.dp
-                val targetKeypadPaddingTop = if (isScientificExpanded && isPortrait) 8.dp else 18.dp
-                val targetKeypadPaddingBottom = if (isScientificExpanded && isPortrait) 12.dp else 22.dp
-                val targetScientificSpacing = if (isScientificExpanded && isPortrait) 6.dp else 10.dp
-
-                val buttonAspectRatio by animateFloatAsState(
-                    targetValue = targetAspectRatio,
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    label = "aspectRatioAnim"
-                )
-                val keypadSpacing by animateDpAsState(
-                    targetValue = targetKeypadSpacing,
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    label = "keypadSpacingAnim"
-                )
-                val keypadPaddingTop by animateDpAsState(
-                    targetValue = targetKeypadPaddingTop,
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    label = "paddingTopAnim"
-                )
-                val keypadPaddingBottom by animateDpAsState(
-                    targetValue = targetKeypadPaddingBottom,
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    label = "paddingBottomAnim"
-                )
-                val scientificSpacing by animateDpAsState(
-                    targetValue = targetScientificSpacing,
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    label = "scientificSpacingAnim"
-                )
-
-                CompositionLocalProvider(LocalButtonAspectRatio provides buttonAspectRatio) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                            .background(keypadBgColor)
-                            .padding(start = 16.dp, end = 16.dp, top = keypadPaddingTop, bottom = keypadPaddingBottom),
-                        verticalArrangement = Arrangement.spacedBy(keypadSpacing)
-                    ) {
-                        // Expanded scientific keypad with expressive spring expand/collapse animations
-                        AnimatedVisibility(
-                            visible = isScientificExpanded,
-                            enter = expandVertically(
-                                animationSpec = motionScheme.defaultSpatialSpec(),
-                                expandFrom = Alignment.Top
-                            ) + fadeIn(
-                                animationSpec = motionScheme.defaultEffectsSpec()
-                            ),
-                            exit = shrinkVertically(
-                                animationSpec = motionScheme.defaultSpatialSpec(),
-                                shrinkTowards = Alignment.Top
-                            ) + fadeOut(
-                                animationSpec = motionScheme.fastEffectsSpec()
-                            )
-                        ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(scientificSpacing),
-                                modifier = Modifier.padding(bottom = scientificSpacing)
-                            ) {
-                                // Row 1: √, π, ^, !
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                                ) {
-                                    KeypadButton(
-                                        label = "√",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("√") }
-
-                                    KeypadButton(
-                                        label = "π",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("π") }
-
-                                    KeypadButton(
-                                        label = "^",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("^") }
-
-                                    KeypadButton(
-                                        label = "!",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("!") }
-                                }
-
-                                // Row 2: RadToggle, sin, cos, tan
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                                ) {
-                                    KeypadButton(
-                                        label = if (isRadMode) "Rad" else "Deg",
-                                        bgColor = if (isRadMode) calcColors.activeToggleBg else scientificBtnBg,
-                                        txtColor = if (isRadMode) calcColors.activeToggleTxt else scientificBtnTxt,
-                                        modifier = Modifier.weight(1f),
-                                        fontWeight = FontWeight.Bold
-                                    ) { viewModel.toggleRadMode() }
-
-                                    KeypadButton(
-                                        label = if (isInvMode) "sin⁻¹" else "sin",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("sin") }
-
-                                    KeypadButton(
-                                        label = if (isInvMode) "cos⁻¹" else "cos",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("cos") }
-
-                                    KeypadButton(
-                                        label = if (isInvMode) "tan⁻¹" else "tan",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("tan") }
-                                }
-
-                                // Row 3: Inv, e, ln, log
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                                ) {
-                                    KeypadButton(
-                                        label = "Inv",
-                                        bgColor = if (isInvMode) calcColors.activeToggleBg else scientificBtnBg,
-                                        txtColor = if (isInvMode) calcColors.activeToggleTxt else scientificBtnTxt,
-                                        modifier = Modifier.weight(1f),
-                                        fontWeight = FontWeight.Bold
-                                    ) { viewModel.toggleInvMode() }
-
-                                    KeypadButton(
-                                        label = "e",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("e") }
-
-                                    KeypadButton(
-                                        label = "ln",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("ln") }
-
-                                    KeypadButton(
-                                        label = "log",
-                                        bgColor = scientificBtnBg,
-                                        txtColor = scientificBtnTxt,
-                                        modifier = Modifier.weight(1f)
-                                    ) { viewModel.handleKeyPress("log") }
-                                }
-                            }
-                        }
-
-                        // Collapsed key rows
-                        // Row 1: AC, ( ), %, ÷
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                        ) {
-                            KeypadButton(
-                                label = "AC",
-                                bgColor = calcColors.clearBtnBg,
-                                txtColor = calcColors.clearBtnTxt,
-                                modifier = Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold
-                            ) { viewModel.handleKeyPress("AC") }
-
-                            KeypadButton(
-                                label = "( )",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("( )") }
-
-                            KeypadButton(
-                                label = "%",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("%") }
-
-                            KeypadButton(
-                                label = "÷",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("÷") }
-                        }
-
-                        // Row 2: 7, 8, 9, ×
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                        ) {
-                            KeypadButton(
-                                label = "7",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("7") }
-
-                            KeypadButton(
-                                label = "8",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("8") }
-
-                            KeypadButton(
-                                label = "9",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("9") }
-
-                            KeypadButton(
-                                label = "×",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("×") }
-                        }
-
-                        // Row 3: 4, 5, 6, -
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                        ) {
-                            KeypadButton(
-                                label = "4",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("4") }
-
-                            KeypadButton(
-                                label = "5",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("5") }
-
-                            KeypadButton(
-                                label = "6",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("6") }
-
-                            KeypadButton(
-                                label = "-",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("-") }
-                        }
-
-                        // Row 4: 1, 2, 3, +
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                        ) {
-                            KeypadButton(
-                                label = "1",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("1") }
-
-                            KeypadButton(
-                                label = "2",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("2") }
-
-                            KeypadButton(
-                                label = "3",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("3") }
-
-                            KeypadButton(
-                                label = "+",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("+") }
-                        }
-
-                        // Row 5: 0, ., backspace, =
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
-                        ) {
-                            KeypadButton(
-                                label = "0",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f)
-                            ) { viewModel.handleKeyPress("0") }
-
-                            KeypadButton(
-                                label = decimalSeparator,
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f),
-                                testTagOverride = "btn_."
-                            ) { viewModel.handleKeyPress(decimalSeparator) }
-
-                            KeypadButton(
-                                label = "⌫",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f),
-                                testTagOverride = "btn_backspace",
-                                contentDescOverride = stringResource(R.string.desc_backspace),
-                                iconContent = { BackspaceIcon(color = numberBtnTxt) }
-                            ) { viewModel.handleKeyPress("⌫") }
-
-                            KeypadButton(
-                                label = "=",
-                                bgColor = equalsBtnBg,
-                                txtColor = equalsBtnTxt,
-                                modifier = Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold
-                            ) { viewModel.handleKeyPress("=") }
-                        }
+                    if (history.visible) {
+                        HistoryDrawer(
+                            state = history,
+                            entries = historyList,
+                            locale = currentLocale,
+                            expression = inputFieldValue.text,
+                            onSelect = {
+                                viewModel.setInput(it)
+                                history.moveTo(false)
+                            },
+                            onClear = { showClearHistoryDialog = true }
+                        )
                     }
                 }
             }
-        } else {
-            // Dedicated Landscape Calculator View
-            LandscapeCalculatorLayout(
-                viewModel = viewModel,
-                inputFieldValue = inputFieldValue,
-                result = displayPreview,
-                isRadMode = isRadMode,
-                isInvMode = isInvMode,
-                isResultState = isResultState,
-                isEvaluating = isEvaluating,
-                isCursorVisible = isCursorVisible,
-                activeLocale = currentLocale,
-                decimalSeparator = decimalSeparator,
-                colors = calcColors,
-                focusRequester = expressionFocusRequester,
-                onEditableAttachedChange = { isEditableAttached = it }
-            )
         }
-    }
-}
-}
-}
-}
 
         if (showClearHistoryDialog) {
             AlertDialog(
@@ -1372,48 +709,347 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
 }
 
 @Composable
-fun InlineHistoryRow(
-    item: HistoryEntry,
-    onSelect: (String) -> Unit,
-    onDelete: (Long) -> Unit,
-    isDark: Boolean
+private fun PortraitKeypad(
+    viewModel: CalculatorViewModel,
+    calcColors: CalculatorColors,
+    isScientificExpanded: Boolean,
+    isRadMode: Boolean,
+    isInvMode: Boolean,
+    decimalSeparator: String,
+    modifier: Modifier
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val locale = resolveDisplayLocale(LocalConfiguration.current)
-    Row(
-        modifier = Modifier
+    val motionScheme = MaterialTheme.motionScheme
+    val keypadBgColor = calcColors.keypadBg
+    val numberBtnBg = calcColors.numberBtnBg
+    val numberBtnTxt = calcColors.numberBtnTxt
+    val operatorBtnBg = calcColors.operatorBtnBg
+    val operatorBtnTxt = calcColors.operatorBtnTxt
+    val scientificBtnBg = calcColors.scientificBtnBg
+    val scientificBtnTxt = calcColors.scientificBtnTxt
+    val equalsBtnBg = calcColors.equalsBtnBg
+    val equalsBtnTxt = calcColors.equalsBtnTxt
+
+    // Reserve the same keypad bounds in both modes. Only the revealed panel
+    // changes height, and the five basic rows share the remaining space.
+    val keypadSpacing = 8.dp
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onSelect(item.expression) }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .background(keypadBgColor)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        IconButton(
-            onClick = { onDelete(item.id) },
-            modifier = Modifier.size(24.dp)
+        AnimatedVisibility(
+            visible = isScientificExpanded,
+            enter = expandVertically(
+                animationSpec = motionScheme.defaultEffectsSpec(),
+                expandFrom = Alignment.Top
+            ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+            exit = shrinkVertically(
+                animationSpec = motionScheme.defaultEffectsSpec(),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
         ) {
-            TrashIcon(
-                color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(14.dp)
-            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(keypadSpacing),
+                modifier = Modifier.fillMaxHeight(3f / 8f).padding(bottom = keypadSpacing)
+            ) {
+                // Row 1: √, π, ^, !
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+                ) {
+                    KeypadButton(
+                        label = "√",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("√") }
+
+                    KeypadButton(
+                        label = "π",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("π") }
+
+                    KeypadButton(
+                        label = "^",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("^") }
+
+                    KeypadButton(
+                        label = "!",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("!") }
+                }
+
+                // Row 2: RadToggle, sin, cos, tan
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+                ) {
+                    KeypadButton(
+                        label = if (isRadMode) "Rad" else "Deg",
+                        bgColor = if (isRadMode) calcColors.activeToggleBg else scientificBtnBg,
+                        txtColor = if (isRadMode) calcColors.activeToggleTxt else scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    ) { viewModel.toggleRadMode() }
+
+                    KeypadButton(
+                        label = if (isInvMode) "sin⁻¹" else "sin",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("sin") }
+
+                    KeypadButton(
+                        label = if (isInvMode) "cos⁻¹" else "cos",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("cos") }
+
+                    KeypadButton(
+                        label = if (isInvMode) "tan⁻¹" else "tan",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("tan") }
+                }
+
+                // Row 3: Inv, e, ln, log
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+                ) {
+                    KeypadButton(
+                        label = "Inv",
+                        bgColor = if (isInvMode) calcColors.activeToggleBg else scientificBtnBg,
+                        txtColor = if (isInvMode) calcColors.activeToggleTxt else scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    ) { viewModel.toggleInvMode() }
+
+                    KeypadButton(
+                        label = "e",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("e") }
+
+                    KeypadButton(
+                        label = "ln",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("ln") }
+
+                    KeypadButton(
+                        label = "log",
+                        bgColor = scientificBtnBg,
+                        txtColor = scientificBtnTxt,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 20.sp
+                    ) { viewModel.handleKeyPress("log") }
+                }
+            }
         }
 
         Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(keypadSpacing)
         ) {
-            Text(
-                text = "${ExpressionFormatter.formatForDisplay(item.expression, locale)}= ${ExpressionFormatter.formatResultForDisplay(item.result, locale)}",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface,
-                    fontFeatureSettings = "tnum"
-                ),
-                textAlign = TextAlign.End,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            // Row 1: AC, ( ), %, ÷
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+            ) {
+                KeypadButton(
+                    label = "AC",
+                    bgColor = calcColors.clearBtnBg,
+                    txtColor = calcColors.clearBtnTxt,
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold
+                ) { viewModel.handleKeyPress("AC") }
+
+                KeypadButton(
+                    label = "( )",
+                    bgColor = operatorBtnBg,
+                    txtColor = operatorBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("( )") }
+
+                KeypadButton(
+                    label = "%",
+                    bgColor = operatorBtnBg,
+                    txtColor = operatorBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("%") }
+
+                KeypadButton(
+                    label = "÷",
+                    bgColor = operatorBtnBg,
+                    txtColor = operatorBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("÷") }
+            }
+
+            // Row 2: 7, 8, 9, ×
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+            ) {
+                KeypadButton(
+                    label = "7",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("7") }
+
+                KeypadButton(
+                    label = "8",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("8") }
+
+                KeypadButton(
+                    label = "9",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("9") }
+
+                KeypadButton(
+                    label = "×",
+                    bgColor = operatorBtnBg,
+                    txtColor = operatorBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("×") }
+            }
+
+            // Row 3: 4, 5, 6, -
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+            ) {
+                KeypadButton(
+                    label = "4",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("4") }
+
+                KeypadButton(
+                    label = "5",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("5") }
+
+                KeypadButton(
+                    label = "6",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("6") }
+
+                KeypadButton(
+                    label = "-",
+                    bgColor = operatorBtnBg,
+                    txtColor = operatorBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("-") }
+            }
+
+            // Row 4: 1, 2, 3, +
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+            ) {
+                KeypadButton(
+                    label = "1",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("1") }
+
+                KeypadButton(
+                    label = "2",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("2") }
+
+                KeypadButton(
+                    label = "3",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("3") }
+
+                KeypadButton(
+                    label = "+",
+                    bgColor = operatorBtnBg,
+                    txtColor = operatorBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("+") }
+            }
+
+            // Row 5: 0, ., backspace, =
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(keypadSpacing)
+            ) {
+                KeypadButton(
+                    label = "0",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f)
+                ) { viewModel.handleKeyPress("0") }
+
+                KeypadButton(
+                    label = decimalSeparator,
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f),
+                    testTagOverride = "btn_."
+                ) { viewModel.handleKeyPress(decimalSeparator) }
+
+                KeypadButton(
+                    label = "⌫",
+                    bgColor = numberBtnBg,
+                    txtColor = numberBtnTxt,
+                    modifier = Modifier.weight(1f),
+                    testTagOverride = "btn_backspace",
+                    contentDescOverride = stringResource(R.string.desc_backspace),
+                    iconContent = { BackspaceIcon(iconSize = 40.dp, color = numberBtnTxt) }
+                ) { viewModel.handleKeyPress("⌫") }
+
+                KeypadButton(
+                    label = "=",
+                    bgColor = equalsBtnBg,
+                    txtColor = equalsBtnTxt,
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold
+                ) { viewModel.handleKeyPress("=") }
+            }
         }
     }
 }
@@ -1611,31 +1247,36 @@ fun ChevronIcon(isExpanded: Boolean, modifier: Modifier = Modifier, color: Color
 }
 
 @Composable
-fun BackspaceIcon(modifier: Modifier = Modifier, color: Color) {
-    Canvas(modifier = modifier.size(24.dp)) {
-        val w = size.width
-        val h = size.height
+fun BackspaceIcon(iconSize: Dp, color: Color) {
+    Canvas(modifier = Modifier.padding(2.dp).size(iconSize)) {
+        val w = this.size.minDimension
+        val h = w
+        val strokeWidth = w / 12f
+        val left = (this.size.width - w) / 2f
+        val top = (this.size.height - h) / 2f
         val path = Path().apply {
-            moveTo(w * 0.12f, h * 0.5f)
-            lineTo(w * 0.38f, h * 0.2f)
-            lineTo(w * 0.88f, h * 0.2f)
-            lineTo(w * 0.88f, h * 0.8f)
-            lineTo(w * 0.38f, h * 0.8f)
+            moveTo(left + w * 0.12f, top + h * 0.5f)
+            lineTo(left + w * 0.38f, top + h * 0.2f)
+            lineTo(left + w * 0.88f, top + h * 0.2f)
+            lineTo(left + w * 0.88f, top + h * 0.8f)
+            lineTo(left + w * 0.38f, top + h * 0.8f)
             close()
         }
-        drawPath(path = path, color = color, style = Stroke(width = 2.dp.toPx()))
+        drawPath(path = path, color = color, style = Stroke(width = strokeWidth, join = StrokeJoin.Round))
         // Inner crossing line representing delete label
         drawLine(
             color = color,
-            start = Offset(w * 0.48f, h * 0.38f),
-            end = Offset(w * 0.72f, h * 0.62f),
-            strokeWidth = 2.dp.toPx()
+            start = Offset(left + w * 0.48f, top + h * 0.38f),
+            end = Offset(left + w * 0.72f, top + h * 0.62f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
         drawLine(
             color = color,
-            start = Offset(w * 0.72f, h * 0.38f),
-            end = Offset(w * 0.48f, h * 0.62f),
-            strokeWidth = 2.dp.toPx()
+            start = Offset(left + w * 0.72f, top + h * 0.38f),
+            end = Offset(left + w * 0.48f, top + h * 0.62f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
     }
 }
@@ -1737,13 +1378,12 @@ fun KeypadButton(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium,
     shape: Shape = CircleShape,
-    fontSize: androidx.compose.ui.unit.TextUnit = 20.sp,
+    fontSize: TextUnit = 40.sp,
     testTagOverride: String? = null,
     contentDescOverride: String? = null,
     iconContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val buttonAspectRatio = LocalButtonAspectRatio.current
     val vibrate = rememberVibrator()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -1768,12 +1408,6 @@ fun KeypadButton(
     )
     val activeShape = if (shape == CircleShape) morphingShape else shape
 
-    val sizingModifier = when {
-        buttonAspectRatio > 0f -> modifier.aspectRatio(buttonAspectRatio)
-        buttonAspectRatio == 0f -> modifier.fillMaxHeight()
-        else -> modifier
-    }
-
     val buttonContentDescription = contentDescOverride ?: when (label) {
         "AC" -> stringResource(R.string.desc_clear_all)
         "C" -> stringResource(R.string.desc_clear)
@@ -1792,7 +1426,7 @@ fun KeypadButton(
     }
 
     Box(
-        modifier = sizingModifier
+        modifier = modifier.fillMaxHeight()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1816,78 +1450,23 @@ fun KeypadButton(
         if (iconContent != null) {
             iconContent()
         } else {
-            val effectiveFontSize = remember(fontSize, buttonAspectRatio, label) {
-                if (buttonAspectRatio > 1.3f) {
-                    if (label.length >= 4) 11.sp
-                    else if (label.length >= 3) 13.sp
-                    else 16.sp
-                } else {
-                    if (label.length >= 4) 13.sp
-                    else if (label.length >= 3) 16.sp
-                    else fontSize
-                }
+            val effectiveFontSize = when {
+                label.length >= 4 -> fontSize.value.coerceAtMost(13f).sp
+                label.length >= 3 && label != "( )" -> fontSize.value.coerceAtMost(16f).sp
+                else -> fontSize
             }
 
             Text(
-                text = label,
+                text = if (label == "-") "−" else label,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                softWrap = false,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = effectiveFontSize),
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = effectiveFontSize,
+                    lineHeight = TextUnit.Unspecified,
                     color = txtColor,
                     fontWeight = fontWeight
                 )
-            )
-        }
-    }
-}
-
-@Composable
-fun HistoryRow(
-    item: HistoryEntry,
-    onSelect: (String) -> Unit,
-    onDelete: (Long) -> Unit,
-    isDark: Boolean
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val locale = resolveDisplayLocale(LocalConfiguration.current)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colorScheme.surfaceContainer)
-            .clickable { onSelect(item.expression) }
-            .padding(vertical = 12.dp, horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = ExpressionFormatter.formatForDisplay(item.expression, locale),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = colorScheme.onSurfaceVariant,
-                    fontFeatureSettings = "tnum"
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "= ${ExpressionFormatter.formatResultForDisplay(item.result, locale)}",
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                    fontFeatureSettings = "tnum"
-                )
-            )
-        }
-
-        IconButton(
-            onClick = { onDelete(item.id) }
-        ) {
-            TrashIcon(
-                color = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -1932,10 +1511,6 @@ fun CalculatorExpressionDisplay(
     fieldValue: TextFieldValue,
     keypadEventCounter: Int,
     cursorDismissSignal: Int,
-    isResultState: Boolean = false,
-    isCursorVisible: Boolean = true,
-    onDisplayTap: () -> Unit = {},
-    activeLocale: Locale = Locale.getDefault(),
     onFieldValueChange: (TextFieldValue) -> Unit,
     onEdgeTapSnapCursor: (Int) -> Unit,
     previewResult: String,
@@ -1948,12 +1523,16 @@ fun CalculatorExpressionDisplay(
     previewColor: Color,
     cursorColor: Color,
     focusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
+    isResultState: Boolean = false,
+    isCursorVisible: Boolean = true,
+    onDisplayTap: () -> Unit = {},
+    activeLocale: Locale = Locale.getDefault(),
     onEditableAttachedChange: (Boolean) -> Unit = {},
     resultSizeTiers: FloatArray = inputSizeTiers,
     resultBaseStyle: TextStyle = inputBaseStyle,
     onDisplayFitConfigChanged: (Float, Float, TextPaint, TextPaint, Locale) -> Unit = { _, _, _, _, _ -> },
     onVerifyFittedWidths: (Float, Float, Locale, (String) -> Float, (String) -> Float) -> Unit = { _, _, _, _, _ -> },
-    modifier: Modifier = Modifier,
     contentVerticalArrangement: Arrangement.Vertical = Arrangement.Bottom,
     spaceBetweenInputAndPreview: Dp = 8.dp
 ) {
@@ -2350,14 +1929,10 @@ fun CalculatorExpressionDisplay(
                 ) {
                     if (isResultState) {
                         // Evaluated result is strictly read-only: no cursor on tap, while preserving system copy on long-press
-                        val resultScrollState = rememberScrollState()
-                        LaunchedEffect(formattedInput, fittedInputFontSp) {
-                            resultScrollState.scrollTo(resultScrollState.maxValue)
-                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(resultScrollState),
+                                .horizontalScroll(rememberScrollState(), reverseScrolling = true),
                             contentAlignment = Alignment.CenterEnd
                         ) {
                             Text(
@@ -2444,47 +2019,46 @@ fun CalculatorExpressionDisplay(
                 }
             }
 
-            val previewScrollState = rememberScrollState()
-            LaunchedEffect(formattedPreview) {
-                if (formattedPreview.isNotEmpty()) {
-                    previewScrollState.animateScrollTo(previewScrollState.maxValue)
-                }
-            }
-
-            val previewMotionScheme = MaterialTheme.motionScheme
-            AnimatedContent(
-                targetState = formattedPreview,
-                transitionSpec = {
-                    (fadeIn(animationSpec = previewMotionScheme.fastEffectsSpec()) +
-                        slideInVertically(animationSpec = previewMotionScheme.fastSpatialSpec()) { it / 3 })
-                        .togetherWith(
-                            fadeOut(animationSpec = previewMotionScheme.fastEffectsSpec())
+            // Keep one preview slot while editing. A new digit never queues a transition or
+            // competes with a horizontal drag for the same scroll state.
+            if (!isResultState || formattedPreview.isNotEmpty()) {
+                Spacer(Modifier.height(spaceBetweenInputAndPreview))
+                val scroll = rememberScrollState()
+                LaunchedEffect(formattedPreview) { scroll.scrollTo(0) }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .height(with(density) { ((previewSizeTiers.first() * 1.2f).sp).toDp() })
+                        .horizontalScroll(scroll, reverseScrolling = true),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    if (formattedPreview.isNotEmpty()) {
+                        Text(
+                            text = formattedPreview,
+                            style = dynamicPreviewStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.widthIn(min = containerWidth).testTag("calculation_preview")
                         )
-                },
-                label = "calculationPreviewAnim"
-            ) { previewText ->
-                if (previewText.isNotEmpty()) {
-                    Column {
-                        Spacer(modifier = Modifier.height(spaceBetweenInputAndPreview))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(previewScrollState),
-                            contentAlignment = Alignment.BottomEnd
-                        ) {
-                            Text(
-                                text = previewText,
-                                style = dynamicPreviewStyle,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("calculation_preview")
-                            )
-                        }
                     }
                 }
             }
         }
     }
+}
+
+// Keep the expression width constant when a translated mode label changes.
+@Composable
+private fun ModeLabel(first: String, second: String, showFirst: Boolean, style: TextStyle) {
+    val measurer = rememberTextMeasurer()
+    val width = remember(first, second, style, measurer) {
+        maxOf(measurer.measure(first, style).size.width, measurer.measure(second, style).size.width)
+    }
+    Text(
+        text = if (showFirst) first else second,
+        style = style,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.width(with(LocalDensity.current) { width.toDp() })
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -2495,13 +2069,15 @@ fun LandscapeCalculatorLayout(
     result: String,
     isRadMode: Boolean,
     isInvMode: Boolean,
-    isResultState: Boolean = false,
-    isEvaluating: Boolean = false,
     isCursorVisible: Boolean,
     activeLocale: Locale,
     decimalSeparator: String,
     colors: CalculatorColors,
     focusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
+    isResultState: Boolean = false,
+    isEvaluating: Boolean = false,
+    displayModifier: Modifier = Modifier,
     onEditableAttachedChange: (Boolean) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -2525,14 +2101,9 @@ fun LandscapeCalculatorLayout(
     val alertTxt = colors.clearBtnTxt
 
     var isLandScientificExpanded by rememberSaveable { mutableStateOf(true) }
-    val sciWeight by animateFloatAsState(
-        targetValue = if (isLandScientificExpanded) 3f else 0.0001f,
-        animationSpec = motionScheme.defaultSpatialSpec(),
-        label = "sciWeight"
-    )
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2541,7 +2112,8 @@ fun LandscapeCalculatorLayout(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.28f),
+                .weight(0.28f)
+                .then(displayModifier),
             shape = MaterialTheme.shapes.large,
             color = displayBgColor
         ) {
@@ -2593,10 +2165,10 @@ fun LandscapeCalculatorLayout(
                                     }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(
-                                        if (isLandScientificExpanded) R.string.mode_scientific else R.string.mode_basic
-                                    ),
+                                ModeLabel(
+                                    first = stringResource(R.string.mode_scientific),
+                                    second = stringResource(R.string.mode_basic),
+                                    showFirst = isLandScientificExpanded,
                                     style = MaterialTheme.typography.labelMediumEmphasized
                                 )
                             }
@@ -2625,8 +2197,10 @@ fun LandscapeCalculatorLayout(
                                     .semantics { contentDescription = angleToggleDesc }
                                     .testTag("land_angle_mode_toggle")
                             ) {
-                                Text(
-                                    text = if (isRadMode) "RAD" else "DEG",
+                                ModeLabel(
+                                    first = "RAD",
+                                    second = "DEG",
+                                    showFirst = isRadMode,
                                     style = MaterialTheme.typography.labelSmallEmphasized
                                 )
                             }
@@ -2695,400 +2269,399 @@ fun LandscapeCalculatorLayout(
             shape = RoundedCornerShape(16.dp),
             color = keypadBgColor
         ) {
-            CompositionLocalProvider(LocalButtonAspectRatio provides -1f) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                val btnShape = CircleShape
+                val sciFontSize = 13.sp
+                val numFontSize = 30.sp
+
+                // Reveal full-sized keys without squeezing their labels through zero width.
+                AnimatedVisibility(
+                    visible = isLandScientificExpanded,
+                    enter = expandHorizontally(
+                        animationSpec = motionScheme.defaultEffectsSpec(),
+                        expandFrom = Alignment.Start
+                    ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+                    exit = shrinkHorizontally(
+                        animationSpec = motionScheme.defaultEffectsSpec(),
+                        shrinkTowards = Alignment.Start
+                    ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
                 ) {
-                    val btnShape = CircleShape
-                    val sciFontSize = 13.sp
-                    val numFontSize = 18.sp
-
-                    // Left Side: 3 Columns Scientific Functions (Collapsible, 4 rows)
-                    if (sciWeight > 0.05f) {
-                        Column(
-                            modifier = Modifier
-                                .weight(sciWeight)
-                                .fillMaxHeight()
-                                .clipToBounds()
-                                .graphicsLayer {
-                                    alpha = (sciWeight / 3f).coerceIn(0f, 1f)
-                                },
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            // Row 1: [√] [Deg/Rad] [Inv]
-                            Row(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                KeypadButton(
-                                    label = "√",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("√") }
-
-                                KeypadButton(
-                                    label = if (isRadMode) "Rad" else "Deg",
-                                    bgColor = if (isRadMode) activeSciBg else scientificBtnBg,
-                                    txtColor = if (isRadMode) activeSciTxt else scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    fontWeight = FontWeight.Bold,
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.toggleRadMode() }
-
-                                KeypadButton(
-                                    label = "Inv",
-                                    bgColor = if (isInvMode) activeSciBg else scientificBtnBg,
-                                    txtColor = if (isInvMode) activeSciTxt else scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    fontWeight = FontWeight.Bold,
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.toggleInvMode() }
-                            }
-
-                            // Row 2: [π] [sin/sin⁻¹] [e]
-                            Row(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                KeypadButton(
-                                    label = "π",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("π") }
-
-                                KeypadButton(
-                                    label = if (isInvMode) "sin⁻¹" else "sin",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = 12.sp
-                                ) { viewModel.handleKeyPress("sin") }
-
-                                KeypadButton(
-                                    label = "e",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("e") }
-                            }
-
-                            // Row 3: [^] [cos/cos⁻¹] [ln]
-                            Row(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                KeypadButton(
-                                    label = "^",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("^") }
-
-                                KeypadButton(
-                                    label = if (isInvMode) "cos⁻¹" else "cos",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = 12.sp
-                                ) { viewModel.handleKeyPress("cos") }
-
-                                KeypadButton(
-                                    label = "ln",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("ln") }
-                            }
-
-                            // Row 4: [!] [tan/tan⁻¹] [log]
-                            Row(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                KeypadButton(
-                                    label = "!",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("!") }
-
-                                KeypadButton(
-                                    label = if (isInvMode) "tan⁻¹" else "tan",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = 12.sp
-                                ) { viewModel.handleKeyPress("tan") }
-
-                                KeypadButton(
-                                    label = "log",
-                                    bgColor = scientificBtnBg,
-                                    txtColor = scientificBtnTxt,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    shape = btnShape,
-                                    fontSize = sciFontSize
-                                ) { viewModel.handleKeyPress("log") }
-                            }
-                        }
-                    }
-
-                    // Right Side: 5 Columns Primary Numeric & Operator Keypad (4 rows)
                     Column(
-                        modifier = Modifier
-                            .weight(5f)
-                            .fillMaxHeight(),
+                        modifier = Modifier.fillMaxWidth(3f / 8f).fillMaxHeight().padding(end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Row 1: [7] [8] [9] [AC] [×]
+                        // Row 1: [√] [Deg/Rad] [Inv]
                         Row(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             KeypadButton(
-                                label = "7",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
+                                label = "√",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
                                 shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("7") }
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("√") }
 
                             KeypadButton(
-                                label = "8",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("8") }
-
-                            KeypadButton(
-                                label = "9",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("9") }
-
-                            KeypadButton(
-                                label = "AC",
-                                bgColor = alertBg,
-                                txtColor = alertTxt,
+                                label = if (isRadMode) "Rad" else "Deg",
+                                bgColor = if (isRadMode) activeSciBg else scientificBtnBg,
+                                txtColor = if (isRadMode) activeSciTxt else scientificBtnTxt,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 fontWeight = FontWeight.Bold,
                                 shape = btnShape,
-                                fontSize = 15.sp
-                            ) { viewModel.handleKeyPress("AC") }
+                                fontSize = sciFontSize
+                            ) { viewModel.toggleRadMode() }
 
                             KeypadButton(
-                                label = "×",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("×") }
-                        }
-
-                        // Row 2: [4] [5] [6] [( )] [-]
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            KeypadButton(
-                                label = "4",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("4") }
-
-                            KeypadButton(
-                                label = "5",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("5") }
-
-                            KeypadButton(
-                                label = "6",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("6") }
-
-                            KeypadButton(
-                                label = "( )",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = 14.sp
-                            ) { viewModel.handleKeyPress("( )") }
-
-                            KeypadButton(
-                                label = "-",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("-") }
-                        }
-
-                        // Row 3: [1] [2] [3] [%] [+]
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            KeypadButton(
-                                label = "1",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("1") }
-
-                            KeypadButton(
-                                label = "2",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("2") }
-
-                            KeypadButton(
-                                label = "3",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("3") }
-
-                            KeypadButton(
-                                label = "%",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = btnShape,
-                                fontSize = 16.sp
-                            ) { viewModel.handleKeyPress("%") }
-
-                            KeypadButton(
-                                label = "+",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("+") }
-                        }
-
-                        // Row 4: [0] [.] [⌫] [÷] [=]
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            KeypadButton(
-                                label = "0",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Medium,
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("0") }
-
-                            KeypadButton(
-                                label = decimalSeparator,
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
+                                label = "Inv",
+                                bgColor = if (isInvMode) activeSciBg else scientificBtnBg,
+                                txtColor = if (isInvMode) activeSciTxt else scientificBtnTxt,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                                 fontWeight = FontWeight.Bold,
                                 shape = btnShape,
-                                fontSize = numFontSize,
-                                testTagOverride = "btn_."
-                            ) { viewModel.handleKeyPress(decimalSeparator) }
-
-                            KeypadButton(
-                                label = "⌫",
-                                bgColor = numberBtnBg,
-                                txtColor = numberBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = btnShape,
-                                testTagOverride = "btn_backspace",
-                                contentDescOverride = stringResource(R.string.desc_backspace),
-                                iconContent = { BackspaceIcon(color = numberBtnTxt) }
-                            ) { viewModel.handleKeyPress("⌫") }
-
-                            KeypadButton(
-                                label = "÷",
-                                bgColor = operatorBtnBg,
-                                txtColor = operatorBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = btnShape,
-                                fontSize = numFontSize
-                            ) { viewModel.handleKeyPress("÷") }
-
-                            KeypadButton(
-                                label = "=",
-                                bgColor = equalsBtnBg,
-                                txtColor = equalsBtnTxt,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                fontWeight = FontWeight.Bold,
-                                shape = btnShape,
-                                fontSize = 22.sp
-                            ) { viewModel.handleKeyPress("=") }
+                                fontSize = sciFontSize
+                            ) { viewModel.toggleInvMode() }
                         }
+
+                        // Row 2: [π] [sin/sin⁻¹] [e]
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            KeypadButton(
+                                label = "π",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("π") }
+
+                            KeypadButton(
+                                label = if (isInvMode) "sin⁻¹" else "sin",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = 12.sp
+                            ) { viewModel.handleKeyPress("sin") }
+
+                            KeypadButton(
+                                label = "e",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("e") }
+                        }
+
+                        // Row 3: [^] [cos/cos⁻¹] [ln]
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            KeypadButton(
+                                label = "^",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("^") }
+
+                            KeypadButton(
+                                label = if (isInvMode) "cos⁻¹" else "cos",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = 12.sp
+                            ) { viewModel.handleKeyPress("cos") }
+
+                            KeypadButton(
+                                label = "ln",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("ln") }
+                        }
+
+                        // Row 4: [!] [tan/tan⁻¹] [log]
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            KeypadButton(
+                                label = "!",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("!") }
+
+                            KeypadButton(
+                                label = if (isInvMode) "tan⁻¹" else "tan",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = 12.sp
+                            ) { viewModel.handleKeyPress("tan") }
+
+                            KeypadButton(
+                                label = "log",
+                                bgColor = scientificBtnBg,
+                                txtColor = scientificBtnTxt,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = btnShape,
+                                fontSize = sciFontSize
+                            ) { viewModel.handleKeyPress("log") }
+                        }
+                    }
+                }
+
+                // Right Side: 5 Columns Primary Numeric & Operator Keypad (4 rows)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Row 1: [7] [8] [9] [AC] [×]
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KeypadButton(
+                            label = "7",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("7") }
+
+                        KeypadButton(
+                            label = "8",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("8") }
+
+                        KeypadButton(
+                            label = "9",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("9") }
+
+                        KeypadButton(
+                            label = "AC",
+                            bgColor = alertBg,
+                            txtColor = alertTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Bold,
+                            shape = btnShape,
+                            fontSize = 26.sp
+                        ) { viewModel.handleKeyPress("AC") }
+
+                        KeypadButton(
+                            label = "×",
+                            bgColor = operatorBtnBg,
+                            txtColor = operatorBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("×") }
+                    }
+
+                    // Row 2: [4] [5] [6] [( )] [-]
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KeypadButton(
+                            label = "4",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("4") }
+
+                        KeypadButton(
+                            label = "5",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("5") }
+
+                        KeypadButton(
+                            label = "6",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("6") }
+
+                        KeypadButton(
+                            label = "( )",
+                            bgColor = operatorBtnBg,
+                            txtColor = operatorBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("( )") }
+
+                        KeypadButton(
+                            label = "-",
+                            bgColor = operatorBtnBg,
+                            txtColor = operatorBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("-") }
+                    }
+
+                    // Row 3: [1] [2] [3] [%] [+]
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KeypadButton(
+                            label = "1",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("1") }
+
+                        KeypadButton(
+                            label = "2",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("2") }
+
+                        KeypadButton(
+                            label = "3",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("3") }
+
+                        KeypadButton(
+                            label = "%",
+                            bgColor = operatorBtnBg,
+                            txtColor = operatorBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("%") }
+
+                        KeypadButton(
+                            label = "+",
+                            bgColor = operatorBtnBg,
+                            txtColor = operatorBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("+") }
+                    }
+
+                    // Row 4: [0] [.] [⌫] [÷] [=]
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KeypadButton(
+                            label = "0",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Medium,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("0") }
+
+                        KeypadButton(
+                            label = decimalSeparator,
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Bold,
+                            shape = btnShape,
+                            fontSize = numFontSize,
+                            testTagOverride = "btn_."
+                        ) { viewModel.handleKeyPress(decimalSeparator) }
+
+                        KeypadButton(
+                            label = "⌫",
+                            bgColor = numberBtnBg,
+                            txtColor = numberBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = btnShape,
+                            testTagOverride = "btn_backspace",
+                            contentDescOverride = stringResource(R.string.desc_backspace),
+                            iconContent = { BackspaceIcon(iconSize = 32.dp, color = numberBtnTxt) }
+                        ) { viewModel.handleKeyPress("⌫") }
+
+                        KeypadButton(
+                            label = "÷",
+                            bgColor = operatorBtnBg,
+                            txtColor = operatorBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("÷") }
+
+                        KeypadButton(
+                            label = "=",
+                            bgColor = equalsBtnBg,
+                            txtColor = equalsBtnTxt,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontWeight = FontWeight.Bold,
+                            shape = btnShape,
+                            fontSize = numFontSize
+                        ) { viewModel.handleKeyPress("=") }
                     }
                 }
             }

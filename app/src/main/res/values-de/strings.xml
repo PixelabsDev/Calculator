@@ -12,6 +12,8 @@
     <!-- History Screen & Bottom Sheet -->
     <string name="history_title">Verlauf</string>
     <string name="history_empty_state">Dein Verlauf ist leer.</string>
+    <string name="history_today">Heute</string>
+    <string name="history_return_to_keypad">Zurück zum Tastenfeld</string>
     <string name="history_current_expression">Aktueller Ausdruck</string>
     <string name="history_clear_confirm">Verlauf löschen?</string>
     <string name="action_clear">Löschen</string>
