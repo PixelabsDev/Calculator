@@ -7,9 +7,13 @@ import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +40,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,10 +63,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +89,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.calculator.CalculatorViewModel
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReportIssueDialog(
     viewModel: CalculatorViewModel,
@@ -86,6 +97,7 @@ fun ReportIssueDialog(
     isDark: Boolean
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val submitState by viewModel.reportSubmitState.collectAsState()
@@ -149,12 +161,12 @@ fun ReportIssueDialog(
         val trimmedEmail = email.trim()
         when {
             trimmedLength == 0 -> {
-                Toast.makeText(context, context.getString(R.string.feedback_toast_enter_details), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, resources.getString(R.string.feedback_toast_enter_details), Toast.LENGTH_SHORT).show()
             }
             trimmedLength < FeedbackConstraints.MIN_DESCRIPTION_LENGTH -> {
                 Toast.makeText(
                     context,
-                    context.getString(
+                    resources.getString(
                         R.string.feedback_error_desc_too_short,
                         FeedbackConstraints.MIN_DESCRIPTION_LENGTH,
                         trimmedLength
@@ -165,7 +177,7 @@ fun ReportIssueDialog(
             trimmedLength > FeedbackConstraints.MAX_DESCRIPTION_LENGTH -> {
                 Toast.makeText(
                     context,
-                    context.getString(
+                    resources.getString(
                         R.string.feedback_error_desc_too_long,
                         FeedbackConstraints.MAX_DESCRIPTION_LENGTH
                     ),
@@ -173,14 +185,14 @@ fun ReportIssueDialog(
                 ).show()
             }
             trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail) -> {
-                emailError = context.getString(R.string.feedback_error_invalid_email)
-                Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
+                emailError = resources.getString(R.string.feedback_error_invalid_email)
+                Toast.makeText(context, resources.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
             }
             else -> {
                 emailError = null
                 viewModel.submitReportToSheet(
                     category = selectedCategory,
-                    title = title.ifBlank { context.getString(R.string.feedback_default_title) },
+                    title = title.ifBlank { resources.getString(R.string.feedback_default_title) },
                     description = description,
                     email = trimmedEmail,
                     includeDiagnostics = includeDiagnostics
@@ -192,13 +204,13 @@ fun ReportIssueDialog(
     fun handleEmail() {
         val trimmedEmail = email.trim()
         if (trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail)) {
-            emailError = context.getString(R.string.feedback_error_invalid_email)
-            Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
+            emailError = resources.getString(R.string.feedback_error_invalid_email)
+            Toast.makeText(context, resources.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
         } else {
             emailError = null
             val intent = viewModel.createEmailIntent(
                 category = selectedCategory,
-                title = title.ifBlank { context.getString(R.string.feedback_default_title) },
+                title = title.ifBlank { resources.getString(R.string.feedback_default_title) },
                 description = description,
                 email = trimmedEmail,
                 includeDiagnostics = includeDiagnostics
@@ -206,7 +218,7 @@ fun ReportIssueDialog(
             try {
                 context.startActivity(intent)
             } catch (_: Exception) {
-                Toast.makeText(context, context.getString(R.string.feedback_no_email_client), Toast.LENGTH_LONG).show()
+                Toast.makeText(context, resources.getString(R.string.feedback_no_email_client), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -214,20 +226,20 @@ fun ReportIssueDialog(
     fun handleCopy() {
         val trimmedEmail = email.trim()
         if (trimmedEmail.isNotEmpty() && !EmailValidator.isValid(trimmedEmail)) {
-            emailError = context.getString(R.string.feedback_error_invalid_email)
-            Toast.makeText(context, context.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
+            emailError = resources.getString(R.string.feedback_error_invalid_email)
+            Toast.makeText(context, resources.getString(R.string.feedback_toast_invalid_email), Toast.LENGTH_SHORT).show()
         } else {
             emailError = null
             val text = viewModel.getFormattedReportText(
                 category = selectedCategory,
-                title = title.ifBlank { context.getString(R.string.feedback_default_title) },
-                description = description.ifBlank { context.getString(R.string.feedback_no_details) },
+                title = title.ifBlank { resources.getString(R.string.feedback_default_title) },
+                description = description.ifBlank { resources.getString(R.string.feedback_no_details) },
                 email = trimmedEmail,
                 includeDiagnostics = includeDiagnostics
             )
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.feedback_clipboard_label), text))
-            Toast.makeText(context, context.getString(R.string.feedback_copied_toast), Toast.LENGTH_SHORT).show()
+            clipboard.setPrimaryClip(ClipData.newPlainText(resources.getString(R.string.feedback_clipboard_label), text))
+            Toast.makeText(context, resources.getString(R.string.feedback_copied_toast), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -306,6 +318,17 @@ fun ReportIssueDialog(
 
                 HorizontalDivider(color = inputBorder.copy(alpha = 0.3f), thickness = 0.5.dp)
 
+                AnimatedVisibility(visible = submitState is ReportSubmitState.Submitting) {
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .testTag("report_submit_linear_progress"),
+                        color = accentColor,
+                        trackColor = colorScheme.surfaceVariant
+                    )
+                }
+
                 // Body Content
                 if (submitState is ReportSubmitState.Success) {
                     Column(
@@ -345,10 +368,13 @@ fun ReportIssueDialog(
                                 viewModel.resetReportSubmitState()
                                 onDismiss()
                             },
+                            shapes = ButtonDefaults.shapes(
+                                shape = RoundedCornerShape(16.dp),
+                                pressedShape = RoundedCornerShape(8.dp)
+                            ),
                             modifier = Modifier
                                 .widthIn(min = 140.dp)
                                 .height(42.dp),
-                            shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = accentColor,
                                 contentColor = onAccentColor
@@ -423,7 +449,7 @@ fun ReportIssueDialog(
                                     email = input
                                     if (emailError != null) {
                                         emailError = if (input.isNotBlank() && !EmailValidator.isValid(input)) {
-                                            context.getString(R.string.feedback_error_invalid_email)
+                                            resources.getString(R.string.feedback_error_invalid_email)
                                         } else {
                                             null
                                         }
@@ -573,7 +599,7 @@ fun ReportIssueDialog(
                                 email = input
                                 if (emailError != null) {
                                     emailError = if (input.isNotBlank() && !EmailValidator.isValid(input)) {
-                                        context.getString(R.string.feedback_error_invalid_email)
+                                        resources.getString(R.string.feedback_error_invalid_email)
                                     } else {
                                         null
                                     }
@@ -788,15 +814,36 @@ private fun FeedbackCategoryChip(
     compact: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val contentColor = if (isSelected) selectedTextColor else unselectedTextColor
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cornerRadius by animateDpAsState(
+        targetValue = when {
+            isPressed -> 6.dp
+            isSelected -> 14.dp
+            else -> 8.dp
+        },
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "feedbackChipShape"
+    )
+    val animatedBg by animateColorAsState(
+        targetValue = if (isSelected) chipSelectedBg else chipUnselectedBg,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "feedbackChipBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isSelected) selectedTextColor else unselectedTextColor,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "feedbackChipContent"
+    )
     Surface(
         selected = isSelected,
         onClick = onClick,
+        interactionSource = interactionSource,
         modifier = modifier
             .semantics { role = Role.RadioButton }
             .testTag(option.testTag),
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) chipSelectedBg else chipUnselectedBg,
+        shape = RoundedCornerShape(cornerRadius.coerceAtLeast(4.dp)),
+        color = animatedBg,
         contentColor = contentColor,
         border = BorderStroke(
             width = if (isSelected) 1.5.dp else 0.5.dp,
@@ -1055,6 +1102,7 @@ private fun DiagnosticsCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ActionButtons(
     submitState: ReportSubmitState,
@@ -1066,14 +1114,22 @@ private fun ActionButtons(
     onCopy: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val spinnerStrokePx = with(LocalDensity.current) { 2.dp.toPx() }
+    val secondaryButtonShapes = ButtonDefaults.shapes(
+        shape = RoundedCornerShape(14.dp),
+        pressedShape = RoundedCornerShape(8.dp)
+    )
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(
             onClick = onSubmit,
+            shapes = ButtonDefaults.shapes(
+                shape = RoundedCornerShape(16.dp),
+                pressedShape = RoundedCornerShape(8.dp)
+            ),
             enabled = canSubmit,
-            shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = accentColor,
                 contentColor = colorScheme.onPrimary,
@@ -1086,12 +1142,15 @@ private fun ActionButtons(
                 .testTag("submit_report_button")
         ) {
             if (submitState is ReportSubmitState.Submitting) {
-                CircularProgressIndicator(
+                CircularWavyProgressIndicator(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(22.dp)
                         .testTag("report_submit_spinner"),
-                    strokeWidth = 2.dp,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
+                    trackColor = colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                    stroke = Stroke(width = spinnerStrokePx, cap = StrokeCap.Round),
+                    trackStroke = Stroke(width = spinnerStrokePx, cap = StrokeCap.Round),
+                    wavelength = 8.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.feedback_btn_submitting), fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -1106,20 +1165,20 @@ private fun ActionButtons(
         ) {
             OutlinedButton(
                 onClick = onEmail,
+                shapes = secondaryButtonShapes,
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp),
-                shape = RoundedCornerShape(10.dp)
+                    .height(38.dp)
             ) {
                 Text(stringResource(R.string.feedback_btn_email), maxLines = 1, fontSize = 12.sp)
             }
 
             OutlinedButton(
                 onClick = onCopy,
+                shapes = secondaryButtonShapes,
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp),
-                shape = RoundedCornerShape(10.dp)
+                    .height(38.dp)
             ) {
                 Text(stringResource(R.string.feedback_btn_copy), maxLines = 1, fontSize = 12.sp)
             }

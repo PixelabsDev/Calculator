@@ -17,6 +17,7 @@ import com.example.report.UserReport
 import `in`.pixelabs.calculator.math.creals.CR
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -74,7 +75,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         prefs.edit().putBoolean(PREF_KEY_BLOCK_SCREENSHOTS, newVal).apply()
     }
 
-    val reportManager = ReportManager(application)
+    internal var reportManager = ReportManager(application)
 
     private val _reportSubmitState = MutableStateFlow<ReportSubmitState>(ReportSubmitState.Idle)
     val reportSubmitState: StateFlow<ReportSubmitState> = _reportSubmitState.asStateFlow()
@@ -205,6 +206,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private var _lastEvaluatedCR: ConstructiveResult? = null
     private var _lastPreviewCR: ConstructiveResult? = null
     private var pendingEqualsJob: Job? = null
+    private val _isEvaluating = MutableStateFlow(false)
+    val isEvaluating: StateFlow<Boolean> = _isEvaluating.asStateFlow()
     internal var evaluationDispatcher: CoroutineDispatcher = Dispatchers.Default
 
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
@@ -484,6 +487,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             "AC" -> {
                 pendingEqualsJob?.cancel()
                 pendingEqualsJob = null
+                _isEvaluating.value = false
                 _lastPreviewCR = null
                 _lastPreviewValue.value = null
                 updateInputField("", 0)
@@ -535,7 +539,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 val radMode = _isRadMode.value
 
                 if (ExpressionParser.isHeavyExpression(evalInput)) {
-                    pendingEqualsJob = viewModelScope.launch {
+                    _isEvaluating.value = true
+                    lateinit var launchedJob: Job
+                    launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
                         try {
                             val bundle = withContext(evaluationDispatcher) {
                                 runInterruptible {
@@ -549,8 +555,15 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                             ensureActive()
                         } catch (e: Throwable) {
                             applyEqualsFailure(e)
+                        } finally {
+                            if (pendingEqualsJob === launchedJob) {
+                                pendingEqualsJob = null
+                                _isEvaluating.value = false
+                            }
                         }
                     }
+                    pendingEqualsJob = launchedJob
+                    launchedJob.start()
                     return
                 }
 
