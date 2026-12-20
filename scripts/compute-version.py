@@ -17,7 +17,7 @@ def run_git(cmd):
         return ""
 
 def get_latest_tag():
-    # Find latest tag reachable from HEAD matching vX.Y.Z
+    # Reserve version names across all refs, including old release branches.
     tags_output = run_git(["tag", "--list", "v*", "--sort=-v:refname"])
     for tag in tags_output.splitlines():
         tag = tag.strip()
@@ -93,6 +93,13 @@ def compute_version_code(version_name, previous_code, override=None):
     return code
 
 
+def validate_release_name(name, latest_tag):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", name):
+        raise ValueError("Expected a canonical MAJOR.MINOR.PATCH version")
+    if latest_tag and tuple(map(int, name.split("."))) <= tuple(map(int, latest_tag[1:].split("."))):
+        raise ValueError(f"Version must be newer than {latest_tag}. Retry a failed Play job with the original artifacts.")
+
+
 def main():
     # Check overrides from environment or workflow dispatch inputs
     override_name = os.environ.get("INPUT_VERSION_NAME") or os.environ.get("VERSION_NAME")
@@ -105,6 +112,7 @@ def main():
     else:
         version_name = compute_semver(latest_tag)
 
+    validate_release_name(version_name, latest_tag)
     previous_code = int(os.environ.get("PREVIOUS_VERSION_CODE", "0"))
     version_code = compute_version_code(version_name, previous_code, override_code)
 

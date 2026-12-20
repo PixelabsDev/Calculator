@@ -6,6 +6,7 @@ on:
       - '.github/workflows/deploy.yml'
       - '.github/actions/test-apk-update/**'
       - 'scripts/*apk*'
+      - 'scripts/smoke-update.py'
       - 'scripts/compute-version.py'
       - 'scripts/test_release.py'
 permissions:
@@ -15,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
@@ -26,8 +27,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v19.16.3 --pattern '*-universal.apk' --output previous.apk
-          gh release download v19.17.0 --pattern '*-universal.apk' --output candidate.apk
+          gh release download v19.17.0 --pattern '*-universal.apk' --output previous.apk
+          gh release download v19.18.0 --pattern '*-universal.apk' --output candidate.apk
       - uses: ./.github/actions/test-apk-update
         with:
           previous: previous.apk
