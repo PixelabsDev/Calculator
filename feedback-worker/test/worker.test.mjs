@@ -309,7 +309,9 @@ test("Worker handles OPTIONS CORS, 405 methods, 400 validation, and 429 IP rate 
   assert.equal(lagBlocked.status, 429);
 });
 
-test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse order", async () => {
+test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse order", async (t) => {
+  const logs = [];
+  t.mock.method(console, "log", (...args) => logs.push(args));
   clearTokenCache();
   const { serviceAccountJson } = await generateEphemeralServiceAccount();
   const nowMs = Date.UTC(2026, 10, 30, 2, 0, 0); // 2026-11-30T02:00:00Z
@@ -354,6 +356,13 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
   assert.deepEqual(result, concurrent);
   assert.equal(deleteCount, 1);
   assert.equal(result.deletedRows, 3);
+  assert.deepEqual(logs, [
+    [{ event: "retention.cron_start" }],
+    [{ event: "retention.cron_start" }],
+    [{ event: "retention.coordinator_complete", deletedRows: 3 }],
+    [{ event: "retention.cron_complete" }],
+    [{ event: "retention.cron_complete" }],
+  ]);
   assert.deepEqual(batchUpdateBody.requests, [
     { deleteDimension: { range: { sheetId: 77, dimension: "ROWS", startIndex: 4, endIndex: 5 } } },
     { deleteDimension: { range: { sheetId: 77, dimension: "ROWS", startIndex: 1, endIndex: 3 } } },
@@ -441,4 +450,47 @@ test("Diagnostics require affirmative consent", () => {
     assert.equal(result.data.diagnostics.appVersion, "N/A");
     assert.equal(result.data.diagnostics.deviceModel, "N/A (Omitted by user)");
   }
+});
+
+test("HTTP and retention failures expose only fixed events and safe status fields", async (t) => {
+  clearTokenCache();
+  clearLocalRateLimitCache();
+  const logs = [];
+  for (const method of ["log", "warn", "error"]) {
+    t.mock.method(console, method, (...args) => logs.push(args));
+  }
+  const { serviceAccountJson } = await generateEphemeralServiceAccount();
+  const env = {
+    GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+    SPREADSHEET_ID: "private-sheet",
+    RATE_LIMIT_KV: createMemoryKv(),
+  };
+  const fetchFn = async url => url.startsWith("https://oauth2.googleapis.com/")
+    ? Response.json({ access_token: "mock-only", expires_in: 3600 })
+    : Response.json({ error: { message: "private upstream details" } }, { status: 403 });
+  const handler = createWorkerHandler({ fetchFn });
+  const coordinator = new RetentionCoordinator(null, env, fetchFn);
+  env.RETENTION_COORDINATOR = { idFromName: id => id, get: () => coordinator };
+  const request = () => new Request("https://worker.dev/", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "192.0.2.1" },
+    body: JSON.stringify({ description: "private details", contactEmail: "test@example.org" }),
+  });
+  assert.equal((await handler.fetch(request(), env)).status, 502);
+  await assert.rejects(handler.scheduled({}, env), { message: "Scheduled retention failed" });
+  env.RATE_LIMIT_KV.get = async () => { throw new Error("private KV details"); };
+  assert.equal((await handler.fetch(request(), env)).status, 500);
+  for (const path of ["/private", "/?key=private"]) {
+    assert.equal((await handler.fetch(new Request("https://worker.dev" + path), env)).status, 405);
+  }
+  assert.deepEqual(logs, [
+    [{ event: "feedback.sheets_error" }],
+    [{ event: "feedback.http", status: 502 }],
+    [{ event: "retention.cron_start" }],
+    [{ event: "retention.coordinator_error", stage: "sheets" }],
+    [{ event: "retention.cron_error" }],
+    [{ event: "feedback.kv_read_error" }],
+    [{ event: "feedback.http", status: 500 }],
+  ]);
+  clearTokenCache();
 });

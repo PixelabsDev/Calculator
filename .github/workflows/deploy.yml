@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    # Publish mixed pushes when any file outside these paths changes.
+    paths-ignore:
+      - 'feedback-worker/**'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       track:
