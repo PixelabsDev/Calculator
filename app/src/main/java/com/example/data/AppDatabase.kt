@@ -4,12 +4,21 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [HistoryEntry::class], version = 1, exportSchema = true)
+@Database(entities = [HistoryEntry::class], version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE calculation_history ADD COLUMN isRadMode INTEGER")
+                db.execSQL("CREATE INDEX index_calculation_history_timestamp_id ON calculation_history(timestamp, id)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -37,7 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "calculator_database"
                     )
-                        .fallbackToDestructiveMigration(dropAllTables = true)
+                        .addMigrations(MIGRATION_1_2)
                         .build()
                     INSTANCE = instance
                     INSTANCE_DB_PATH = targetPath

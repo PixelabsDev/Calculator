@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -59,6 +60,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         )
 
         private const val MAX_FULL_DISPLAY_INTEGER_DIGITS = 30L
+        private const val HISTORY_PAGE_SIZE = 100
         private const val TINY_SCIENTIFIC_EXP = -9L
     }
 
@@ -147,8 +149,19 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // List of calculation histories
-    val historyState: StateFlow<List<HistoryEntry>> = repository.allHistory
+    private val historyLimit = MutableStateFlow(HISTORY_PAGE_SIZE)
+
+    fun loadEarlierHistory(loaded: Int) {
+        if (loaded == historyLimit.value) historyLimit.value += HISTORY_PAGE_SIZE
+    }
+
+    fun resetHistoryWindow() {
+        historyLimit.value = HISTORY_PAGE_SIZE
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val historyState: StateFlow<List<HistoryEntry>> = historyLimit
+        .flatMapLatest { repository.recentHistory(it) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -183,7 +196,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _errorResId = MutableStateFlow<Int?>(null)
     val errorResId: StateFlow<Int?> = _errorResId.asStateFlow()
 
-    private val _isRadMode = MutableStateFlow(false) // Default: Deg mode
+    private val _isRadMode = MutableStateFlow(prefs.getBoolean("rad_mode", false))
     val isRadMode: StateFlow<Boolean> = _isRadMode.asStateFlow()
 
     private val _isInvMode = MutableStateFlow(false)
@@ -211,7 +224,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     val isEvaluating: StateFlow<Boolean> = _isEvaluating.asStateFlow()
     internal var evaluationDispatcher: CoroutineDispatcher = Dispatchers.Default
 
-    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    private val _themeMode = MutableStateFlow(
+        ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme_mode", null) } ?: ThemeMode.SYSTEM
+    )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private fun setResultPreview(text: String) {
@@ -411,6 +426,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     // Room stores canonical dot decimals. Only external input needs grouping removal.
     fun restoreHistory(entry: HistoryEntry) {
+        entry.isRadMode?.let(::setRadMode)
         updateInputField(ExpressionFormatter.sanitizeInputText(entry.expression))
         _cursorDismissSignal.value += 1
     }
@@ -467,6 +483,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         if (isRad == _isRadMode.value) return
         cancelPendingEquals()
         _isRadMode.value = isRad
+        prefs.edit().putBoolean("rad_mode", isRad).apply()
     }
 
     fun toggleInvMode() {
@@ -475,15 +492,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleThemeMode() {
-        _themeMode.value = when (_themeMode.value) {
+        val next = when (_themeMode.value) {
             ThemeMode.SYSTEM -> ThemeMode.LIGHT
             ThemeMode.LIGHT -> ThemeMode.DARK
             ThemeMode.DARK -> ThemeMode.SYSTEM
         }
+        setThemeMode(next)
     }
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
+        prefs.edit().putString("theme_mode", mode.name).apply()
     }
 
     fun handleKeyPress(rawKey: String) {
@@ -771,12 +790,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             (!originalInput.contains('e', ignoreCase = true) &&
                 ExpressionParser.isSingleNumericLiteral(originalInput))
         if (!isTrivial) {
+            val mode = _isRadMode.value.takeIf { evalInput.hasAngleFunction() }
             viewModelScope.launch {
                 try {
                     repository.insert(
                         HistoryEntry(
                             expression = evalInput,
-                            result = formattedResult
+                            result = formattedResult,
+                            isRadMode = mode
                         )
                     )
                 } catch (t: Throwable) {

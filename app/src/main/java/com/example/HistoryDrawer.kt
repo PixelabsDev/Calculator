@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -145,6 +146,7 @@ internal fun HistoryDrawer(
     locale: Locale,
     expression: String,
     onSelect: (HistoryEntry) -> Unit,
+    onLoadMore: (Int) -> Unit,
     onClear: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -172,7 +174,7 @@ internal fun HistoryDrawer(
                         TrashIcon(color = colors.onSurfaceVariant)
                     }
                 }
-                HistoryList(entries, locale, onSelect, Modifier.weight(1f))
+                HistoryList(entries, locale, onSelect, onLoadMore, Modifier.weight(1f))
             }
             HistoryHandle(state, expression, locale)
         }
@@ -188,6 +190,7 @@ private fun HistoryList(
     entries: List<HistoryEntry>,
     locale: Locale,
     onSelect: (HistoryEntry) -> Unit,
+    onLoadMore: (Int) -> Unit,
     modifier: Modifier
 ) {
     val today = stringResource(R.string.history_today)
@@ -203,6 +206,9 @@ private fun HistoryList(
     ) {
         // The DAO returns newest first. The next entry is the one immediately above this row.
         itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+            if (index == entries.lastIndex) {
+                LaunchedEffect(entries.size) { onLoadMore(entries.size) }
+            }
             val older = entries.getOrNull(index + 1)?.timestamp
             val dateHeading = remember(entry.timestamp, older, dates, today, currentDay) {
                 val day = zone.localDay(entry.timestamp)
@@ -227,6 +233,9 @@ private fun HistoryList(
                         .padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.End
                 ) {
+                    entry.isRadMode?.let { radians ->
+                        Text(if (radians) "RAD" else "DEG", style = MaterialTheme.typography.labelSmall)
+                    }
                     Text(
                         remember(entry.expression, locale) { ExpressionFormatter.formatForDisplay(entry.expression, locale) },
                         style = MaterialTheme.typography.bodyLarge,

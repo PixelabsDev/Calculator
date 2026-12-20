@@ -481,7 +481,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
 
                 val focusManager = LocalFocusManager.current
                 LaunchedEffect(showHistoryDrawer) {
-                    if (showHistoryDrawer) focusManager.clearFocus(force = true)
+                    if (showHistoryDrawer) focusManager.clearFocus(force = true) else viewModel.resetHistoryWindow()
                 }
                 Box(
                     Modifier.fillMaxSize().clipToBounds()
@@ -657,6 +657,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         HistoryDrawer(
                             state = history,
                             entries = historyList,
+                            onLoadMore = viewModel::loadEarlierHistory,
                             locale = currentLocale,
                             expression = inputFieldValue.text,
                             onSelect = {
