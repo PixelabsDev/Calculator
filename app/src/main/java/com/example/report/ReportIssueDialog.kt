@@ -57,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,15 +135,15 @@ fun ReportIssueDialog(
             testTag = "feedback_chip_general"
         )
     )
-    var selectedCategoryIndex by remember { mutableStateOf(0) }
+    var selectedCategoryIndex by rememberSaveable { mutableStateOf(0) }
     val selectedCategory = categories[selectedCategoryIndex].payloadValue
 
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var emailError by remember { mutableStateOf<String?>(null) }
-    var includeDiagnostics by remember { mutableStateOf(false) }
-    var userConsentAgreed by remember { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var emailError by rememberSaveable { mutableStateOf<String?>(null) }
+    var includeDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var userConsentAgreed by rememberSaveable { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
     val dialogBg = colorScheme.surfaceContainerHigh

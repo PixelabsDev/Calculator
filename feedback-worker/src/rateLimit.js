@@ -68,7 +68,7 @@ export async function checkRateLimit(kv, clientIp, nowMs = Date.now()) {
       key,
       currentCount,
       resetAt,
-      retryAfterSeconds: RATE_LIMIT_WINDOW_SECONDS,
+      retryAfterSeconds: Math.max(1, Math.ceil((resetAt - nowMs) / 1000)),
     };
   }
 

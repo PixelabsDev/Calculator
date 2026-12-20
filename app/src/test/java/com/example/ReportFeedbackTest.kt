@@ -174,6 +174,7 @@ class ReportFeedbackTest {
             val omittedDiag = JSONObject(capturedBody).getJSONObject("diagnostics")
             assertEquals("N/A (Omitted by user)", omittedDiag.getString("os"))
             assertEquals("N/A (Omitted by user)", omittedDiag.getString("deviceModel"))
+            assertEquals("N/A", omittedDiag.getString("appVersion"))
             assertEquals("N/A", omittedDiag.getString("locale"))
             assertEquals("N/A", omittedDiag.getString("angleMode"))
 

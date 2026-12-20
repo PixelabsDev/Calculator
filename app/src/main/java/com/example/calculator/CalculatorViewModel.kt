@@ -82,6 +82,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _reportSubmitState = MutableStateFlow<ReportSubmitState>(ReportSubmitState.Idle)
     val reportSubmitState: StateFlow<ReportSubmitState> = _reportSubmitState.asStateFlow()
 
+    private var reportJob: Job? = null
+
     fun submitReportToSheet(
         category: String,
         title: String,
@@ -89,7 +91,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         email: String,
         includeDiagnostics: Boolean
     ) {
-        viewModelScope.launch {
+        if (reportJob?.isActive == true) return
+        reportJob = viewModelScope.launch {
             _reportSubmitState.value = ReportSubmitState.Submitting
             val report = UserReport(
                 category = category,
@@ -100,6 +103,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 isRadMode = _isRadMode.value
             )
             val result = reportManager.submitReportToSheet(report)
+            ensureActive()
             val app = getApplication<Application>()
             _reportSubmitState.value = if (result.isSuccess) {
                 ReportSubmitState.Success(app.getString(R.string.feedback_submit_success))
@@ -112,6 +116,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun resetReportSubmitState() {
+        reportJob?.cancel()
+        reportJob = null
         _reportSubmitState.value = ReportSubmitState.Idle
     }
 

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { clearTokenCache, createSignedJwt } from "../src/auth.js";
-import { createWorkerHandler } from "../src/index.js";
+import { validateFeedbackPayload } from "../src/validation.js";
+import { RetentionCoordinator, createWorkerHandler } from "../src/index.js";
 import { clearLocalRateLimitCache } from "../src/rateLimit.js";
 import {
   buildSheetRow,
@@ -313,6 +314,7 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
   const { serviceAccountJson } = await generateEphemeralServiceAccount();
   const nowMs = Date.UTC(2026, 10, 30, 2, 0, 0); // 2026-11-30T02:00:00Z
   let batchUpdateBody = null;
+  let deleteCount = 0;
 
   const mockFetch = async (url, init = {}) => {
     if (url.startsWith("https://oauth2.googleapis.com/token")) {
@@ -337,6 +339,7 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
       }), { status: 200 });
     }
     if (url.endsWith(":batchUpdate")) {
+      deleteCount++;
       batchUpdateBody = JSON.parse(init.body);
       return new Response(JSON.stringify({ replies: [] }), { status: 200 });
     }
@@ -344,14 +347,12 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
   };
 
   const handler = createWorkerHandler({ fetchFn: mockFetch, nowProvider: () => nowMs });
-  const result = await handler.scheduled(
-    { cron: "0 2 * * *" },
-    {
-      GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
-      SPREADSHEET_ID: "sheet-id-123",
-    }
-  );
-
+  const env = { GOOGLE_SERVICE_ACCOUNT_JSON: serviceAccountJson, SPREADSHEET_ID: "sheet-id-123" };
+  const coordinator = new RetentionCoordinator(null, env, mockFetch, () => nowMs);
+  env.RETENTION_COORDINATOR = { idFromName: id => id, get: () => coordinator };
+  const [result, concurrent] = await Promise.all([handler.scheduled({}, env), handler.scheduled({}, env)]);
+  assert.deepEqual(result, concurrent);
+  assert.equal(deleteCount, 1);
   assert.equal(result.deletedRows, 3);
   assert.deepEqual(batchUpdateBody.requests, [
     { deleteDimension: { range: { sheetId: 77, dimension: "ROWS", startIndex: 4, endIndex: 5 } } },
@@ -369,7 +370,7 @@ test("Scheduled 90-day retention cleanup coalesces expired row ranges in reverse
   assert.equal(normalizeSpreadsheetId("  plainSheetId_42  \n"), "plainSheetId_42");
 });
 
-test("Feedback POST triggers background 90-day cleanup via ctx.waitUntil without affecting 200 response", async () => {
+test("Saved feedback survives KV failure and POST never runs retention", async () => {
   clearTokenCache();
   clearHeaderCache();
   clearLocalRateLimitCache();
@@ -379,8 +380,8 @@ test("Feedback POST triggers background 90-day cleanup via ctx.waitUntil without
 
   const nowMs = Date.UTC(2026, 10, 30, 18, 0, 0);
   let sheetMetaCalls = 0;
-  let deleteBatchBody = null;
-  let failCleanupRead = false;
+  let appends = 0;
+  kv.put = async () => { throw new Error("Counter write failed"); };
 
   const mockFetch = async (url, init = {}) => {
     if (url.startsWith("https://oauth2.googleapis.com/token")) {
@@ -398,24 +399,10 @@ test("Feedback POST triggers background 90-day cleanup via ctx.waitUntil without
       }), { status: 200 });
     }
     if (url.includes(":append")) {
+      appends++;
       return new Response(JSON.stringify({
         updates: { updatedRange: "'Feedback'!A10:J10", updatedRows: 1, updatedColumns: 10 },
       }), { status: 200 });
-    }
-    if (url.includes("A2%3AA")) {
-      if (failCleanupRead) {
-        return new Response(JSON.stringify({ error: { message: "transient error" } }), { status: 500 });
-      }
-      return new Response(JSON.stringify({
-        values: [
-          ["2026-08-01T00:00:00.000Z"], // idx 1 -> >90d -> DELETE
-          ["2026-11-30T18:00:00.000Z"], // idx 2 -> fresh -> KEEP
-        ],
-      }), { status: 200 });
-    }
-    if (url.endsWith(":batchUpdate")) {
-      deleteBatchBody = JSON.parse(init.body);
-      return new Response(JSON.stringify({ replies: [] }), { status: 200 });
     }
     throw new Error(`Unexpected fetch URL: ${url}`);
   };
@@ -440,27 +427,18 @@ test("Feedback POST triggers background 90-day cleanup via ctx.waitUntil without
     ctx
   );
   assert.equal(res1.status, 200);
-  assert.equal(bgPromises.length, 1);
-  await Promise.all(bgPromises);
-
-  // Reuses resolved target from appendFeedbackRow (no extra sheet metadata lookup)
+  assert.equal(bgPromises.length, 0);
   assert.equal(sheetMetaCalls, 1);
-  assert.deepEqual(deleteBatchBody.requests, [
-    { deleteDimension: { range: { sheetId: 55, dimension: "ROWS", startIndex: 1, endIndex: 2 } } },
-  ]);
+  assert.equal(appends, 1);
+});
 
-  // Background cleanup failure must not fail the 200 response or throw
-  failCleanupRead = true;
-  const bgPromises2 = [];
-  const res2 = await handler.fetch(
-    new Request("https://worker.dev", {
-      method: "POST",
-      headers: { "CF-Connecting-IP": "198.51.100.88", "Content-Type": "application/json" },
-      body: JSON.stringify({ description: "Cleanup failure still returns 200" }),
-    }),
-    env,
-    { waitUntil(p) { bgPromises2.push(p); } }
-  );
-  assert.equal(res2.status, 200);
-  await Promise.all(bgPromises2);
+test("Diagnostics require affirmative consent", () => {
+  for (const flag of [false, undefined, "true"]) {
+    const result = validateFeedbackPayload({
+      description: "A report", diagnostics: { appVersion: "secret", deviceModel: "phone" },
+      includeDiagnostics: flag,
+    });
+    assert.equal(result.data.diagnostics.appVersion, "N/A");
+    assert.equal(result.data.diagnostics.deviceModel, "N/A (Omitted by user)");
+  }
 });

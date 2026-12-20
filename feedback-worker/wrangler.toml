@@ -12,3 +12,11 @@ crons = ["0 2 * * *"]
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
 id = "7169efd20482472b94ac20af79ee4547"
+
+[[durable_objects.bindings]]
+name = "RETENTION_COORDINATOR"
+class_name = "RetentionCoordinator"
+
+[[migrations]]
+tag = "retention-v1"
+new_sqlite_classes = ["RetentionCoordinator"]
