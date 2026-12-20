@@ -1,6 +1,12 @@
 name: Test Android APK update
-description: Install the previous GitHub APK and update it in place on a clean Android 15 emulator.
+description: Install the previous GitHub APK and update it in place on a clean emulator.
 inputs:
+  api:
+    description: Android API level
+    default: '35'
+  arch:
+    description: Emulator ABI
+    default: x86_64
   previous:
     description: Previous universal APK
     required: true
@@ -21,7 +27,7 @@ runs:
         PREVIOUS_APK: ${{ inputs.previous }}
         CANDIDATE_APK: ${{ inputs.candidate }}
       with:
-        api-level: 35
-        arch: x86_64
+        api-level: ${{ inputs.api }}
+        arch: ${{ inputs.arch }}
         target: default
         script: bash scripts/test-apk-update.sh "$PREVIOUS_APK" "$CANDIDATE_APK"

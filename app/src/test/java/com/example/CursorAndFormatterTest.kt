@@ -1054,6 +1054,10 @@ class CursorAndFormatterTest {
                 .assertTextEquals("Division par zéro impossible")
 
             localizedVm.setInput("9999999!")
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                localizedVm.errorResId.value == R.string.error_value_too_large
+            }
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("calculation_preview", useUnmergedTree = true)
                 .assertTextEquals("Valeur trop grande")
@@ -1175,9 +1179,17 @@ class CursorAndFormatterTest {
         viewModel.handleKeyPress("=")
         assertEquals("1e-10", viewModel.inputState.value)
 
+        fun awaitEvaluation() {
+            composeTestRule.waitUntil(timeoutMillis = 10000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                !viewModel.isEvaluating.value
+            }
+        }
+
         // 4. 9999! evaluates to scientific notation, re-evaluates & chains cleanly, and 10000! shows error
         viewModel.setInput("9999!")
         viewModel.handleKeyPress("=")
+        awaitEvaluation()
         val fact9999Display = viewModel.inputState.value
         assertEquals("2.846259681e35655", fact9999Display)
         assertEquals(
@@ -1187,17 +1199,20 @@ class CursorAndFormatterTest {
 
         // Re-pressing '=' on scientific notation preserves value rather than treating 'e' as Euler's number
         viewModel.handleKeyPress("=")
+        awaitEvaluation()
         assertEquals("2.846259681e35655", viewModel.inputState.value)
 
         // Chaining ÷ 9999 = evaluates cleanly to ~9998!
         viewModel.handleKeyPress("÷")
         "9999".forEach { viewModel.handleKeyPress(it.toString()) }
         viewModel.handleKeyPress("=")
+        awaitEvaluation()
         assertEquals("2.846544335e35651", viewModel.inputState.value)
 
         // 10000! exceeds cap -> standardized error message
         viewModel.setInput("10000!")
         viewModel.handleKeyPress("=")
+        awaitEvaluation()
         assertEquals(application.getString(R.string.error_value_too_large), viewModel.resultState.value)
     }
 

@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface HistoryDao {
-    @Query("SELECT * FROM calculation_history ORDER BY timestamp DESC")
-    fun getAllHistory(): Flow<List<HistoryEntry>>
+    @Query("SELECT * FROM calculation_history ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    fun getAllHistory(limit: Int = -1): Flow<List<HistoryEntry>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHistory(entry: HistoryEntry)

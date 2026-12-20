@@ -248,7 +248,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
     val history = rememberHistoryDrawerState()
     val showHistoryDrawer = history.isOpen
     var showMenu by remember { mutableStateOf(false) }
-    var showReportDialog by remember { mutableStateOf(false) }
+    var showReportDialog by rememberSaveable { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
@@ -481,7 +481,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
 
                 val focusManager = LocalFocusManager.current
                 LaunchedEffect(showHistoryDrawer) {
-                    if (showHistoryDrawer) focusManager.clearFocus(force = true)
+                    if (showHistoryDrawer) focusManager.clearFocus(force = true) else viewModel.resetHistoryWindow()
                 }
                 Box(
                     Modifier.fillMaxSize().clipToBounds()
@@ -657,10 +657,11 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                         HistoryDrawer(
                             state = history,
                             entries = historyList,
+                            onLoadMore = viewModel::loadEarlierHistory,
                             locale = currentLocale,
                             expression = inputFieldValue.text,
                             onSelect = {
-                                viewModel.setInput(it)
+                                viewModel.restoreHistory(it)
                                 history.moveTo(false)
                             },
                             onClear = { showClearHistoryDialog = true }

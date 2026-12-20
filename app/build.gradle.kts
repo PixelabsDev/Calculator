@@ -35,7 +35,6 @@ android {
       storeFilePath != null && file(storeFilePath).exists() -> file(storeFilePath)
       file("${rootDir}/upload-keystore.jks").exists() -> file("${rootDir}/upload-keystore.jks")
       file("${rootDir}/my-upload-key.jks").exists() -> file("${rootDir}/my-upload-key.jks")
-      file("${rootDir}/debug.keystore").exists() -> file("${rootDir}/debug.keystore")
       else -> null
     }
 
@@ -84,10 +83,8 @@ android {
       }
     }
     debug {
-      val debugSigning = signingConfigs.findByName("release")
-      if (debugSigning != null) {
-        signingConfig = debugSigning
-      }
+      applicationIdSuffix = ".debug"
+      versionNameSuffix = "-debug"
     }
   }
   compileOptions {
@@ -126,24 +123,41 @@ tasks.withType<AbstractArchiveTask>().configureEach {
   isReproducibleFileOrder = true
 }
 
-// NOTE: this used to be registered as "testReleaseUnitTest", which shadowed AGP's own
-// per-variant unit test task and made `./gradlew testReleaseUnitTest` silently run the
-// debug unit tests instead. Renamed so the name no longer lies about what it runs.
 tasks.register("unitTestGate") {
-  description = "Runs every unit test task in the project (all variants)"
+  description = "Run debug and release JVM suites"
   group = "verification"
-  dependsOn("test")
+  dependsOn("testDebugUnitTest", "testReleaseUnitTest")
 }
 
-tasks.register<Exec>("bundleReleaseDebugSymbols") {
-  description = "Packages native debug symbols into native-debug-symbols.zip and embeds them into release AAB metadata"
-  group = "bundle"
-  workingDir = rootDir
-  commandLine = listOf("python3", "${rootDir}/scripts/bundle_debug_symbols.py")
+// Compose test activities are supplied by the debug-only UI test manifest.
+// Release runs the parser, ViewModel, persistence and non-UI JVM suites.
+tasks.withType<Test>().configureEach {
+  if (name == "testReleaseUnitTest") {
+    exclude("**/CalculatorUiTest*", "**/CursorAndFormatterTest*", "**/*ScreenshotTest*", "**/ReportFeedbackTest*")
+  }
 }
 
-tasks.matching { it.name == "bundleRelease" }.configureEach {
-  finalizedBy("bundleReleaseDebugSymbols")
+ksp {
+  arg("room.schemaLocation", file("schemas").absolutePath)
+}
+
+tasks.register("releaseInventory") {
+  val inventory = configurations.named("releaseRuntimeClasspath").flatMap { configuration ->
+    configuration.incoming.artifacts.resolvedArtifacts.map { artifacts ->
+      artifacts.mapNotNull { artifact ->
+        (artifact.id.componentIdentifier as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)
+          ?.let { "${it.group}:${it.module}:${it.version}" }
+      }.distinct().sorted()
+    }
+  }
+  val output = rootProject.layout.buildDirectory.file("reports/sbom/dependencies-sbom.txt")
+  inputs.property("modules", inventory)
+  outputs.file(output)
+  doLast {
+    val modules = inventory.get()
+    check(modules.isNotEmpty()) { "Empty release classpath" }
+    output.get().asFile.writeText(modules.joinToString("\n", postfix = "\n"))
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

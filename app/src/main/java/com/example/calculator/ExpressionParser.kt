@@ -87,9 +87,11 @@ class ExpressionParser(private val isRadMode: Boolean) {
         val log2Hint: Int? = null,
         val isKnownZero: Boolean = false
     ) {
-        fun zeroSearchBit(): Int {
-            val hint = log2Hint ?: 0
-            return minOf(-ZERO_DETECT_BITS, hint - 64).coerceAtLeast(-MAX_CR_SAFE_BITS)
+        // Cancellation can leave a residual much smaller than either operand.
+        fun zeroSearchBit(minExp10: Int): Int {
+            val literalFloor = (minExp10 * LOG2_10).roundToInt() - 64
+            return minOf(-ZERO_DETECT_BITS, (log2Hint ?: 0) - 64, literalFloor)
+                .coerceAtLeast(-MAX_CR_SAFE_BITS)
         }
     }
 
@@ -1117,7 +1119,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         if (divisor.isKnownZero) {
             throw CalculatorMathException(MathErrorType.DIVIDE_BY_ZERO, "Can't divide by zero")
         }
-        val msd = boundedIterMsd(divisor.cr, divisor.zeroSearchBit())
+        val msd = boundedIterMsd(divisor.cr, divisor.zeroSearchBit(minNegativeExp10Hint))
         if (msd == Int.MIN_VALUE) {
             throw CalculatorMathException(MathErrorType.DIVIDE_BY_ZERO, "Can't divide by zero")
         }
@@ -1125,7 +1127,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
 
     private fun boundedSignum(node: RealNode): Int {
         if (node.isKnownZero) return 0
-        val msd = boundedIterMsd(node.cr, node.zeroSearchBit())
+        val msd = boundedIterMsd(node.cr, node.zeroSearchBit(minNegativeExp10Hint))
         if (msd == Int.MIN_VALUE) return 0
         return node.cr.signum(msd - 4)
     }
@@ -1169,7 +1171,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         if (node.exactInt != null) {
             return exactBigIntLog2(node.exactInt)
         }
-        val msd = boundedIterMsd(node.cr, node.zeroSearchBit())
+        val msd = boundedIterMsd(node.cr, node.zeroSearchBit(minNegativeExp10Hint))
         if (msd == Int.MIN_VALUE) return -1000.0
         val prec = msd - 52
         val scaled = node.cr.get_appr(prec).abs()
@@ -1275,7 +1277,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
             "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "sqrt"
         )
 
-        private val HEAVY_EXPONENT_REGEX = Regex("""\^\s*\(?\s*-?\d{5,}""")
+        private val HEAVY_EXPONENT_REGEX = Regex("""(?:\^\s*\(?\s*|[eE])[+-]?\d{4,}""")
 
         private val SINGLE_NUMBER_REGEX = Regex(
             """^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:(?<=[0-9])[eE][+-]?[0-9]+)?$"""
@@ -1298,7 +1300,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
          */
         fun isHeavyExpression(expression: String): Boolean {
             if (expression.length > 120) return true
-            return HEAVY_EXPONENT_REGEX.containsMatchIn(expression)
+            return '!' in expression || HEAVY_EXPONENT_REGEX.containsMatchIn(expression)
         }
 
         /**

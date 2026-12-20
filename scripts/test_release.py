@@ -11,6 +11,20 @@ apk = runpy.run_path(str(SCRIPTS / "verify-apk.py"))
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_prevent_tag_reuse(self):
+        validate = runpy.run_path(str(SCRIPTS / "compute-version.py"))["validate_release_name"]
+        for name in ("19.18.0", "19.17.9", "019.19.0"):
+            with self.assertRaises(ValueError):
+                validate(name, "v19.18.0")
+        validate("19.18.1", "v19.18.0")
+
+    def test_inventory(self):
+        inventory = runpy.run_path(str(SCRIPTS / "release-sbom.py"))["inventory"]
+        for invalid in ([], ["No configurations"], ["group:artifact:FAILED"]):
+            with self.assertRaises(ValueError):
+                inventory(invalid)
+        self.assertEqual("pkg:maven/group/name@1.0", inventory(["group:name:1.0"])["components"][0]["purl"])
+
     def test_code_exceeds_local_and_published_versions(self):
         self.assertEqual(version_code("19.18.0", 104), 191800)
         self.assertEqual(version_code("19.18.0", 200000), 200001)

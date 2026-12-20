@@ -137,7 +137,7 @@ class ReportManager(
         var connection: HttpURLConnection? = null
         try {
             val diagnosticsJson = JSONObject().apply {
-                put("appVersion", report.appVersion)
+                put("appVersion", if (report.includeDiagnostics) report.appVersion else "N/A")
                 put("os", if (report.includeDiagnostics) report.androidVersion else OMITTED_DIAGNOSTIC)
                 put("deviceModel", if (report.includeDiagnostics) report.deviceModel else OMITTED_DIAGNOSTIC)
                 put("locale", if (report.includeDiagnostics) report.localeTag else "N/A")

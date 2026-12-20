@@ -30,28 +30,49 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: 'temurin'
           java-version: '17'
           cache: 'gradle'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: 'platform-tools build-tools;34.0.0'
+          packages: 'platform-tools build-tools;36.0.0'
           accept-android-sdk-licenses: true
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
       - name: Run Unit Tests
-        run: ./gradlew test --stacktrace
+        run: ./gradlew unitTestGate --stacktrace
+
+      - name: Archive JVM test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jvm-results
+          path: app/build/test-results/*/*.xml
+          if-no-files-found: error
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+
+      - name: Check worker and publishing scripts
+        run: |
+          node --test --test-isolation=none feedback-worker/test/*.test.mjs
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Scan release dependencies and commit history
+        run: bash scripts/check-release.sh
 
       - name: Stress Re-run (manual dispatch only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.stress_runs != '0' && inputs.stress_runs != '' }}
@@ -68,16 +89,18 @@ jobs:
           done
 
       - name: Run Android Lint (Release)
-        run: ./gradlew lintRelease --stacktrace
+        run: ./gradlew lintDebug lintRelease --stacktrace
 
       - name: Verify Baseline Profile & Release ArtProfile Compilation
         run: ./gradlew compileReleaseArtProfile --stacktrace
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          ./gradlew assembleDebug --stacktrace
+          bash scripts/check-manifest.sh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: calculator-debug-apk
           path: app/build/outputs/apk/debug/*.apk

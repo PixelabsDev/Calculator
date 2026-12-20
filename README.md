@@ -4,7 +4,7 @@
 
 [![Google Play](https://img.shields.io/badge/Google_Play-Production_Live-34A853?style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.aistudio.calculator.gtypxz)
 [![F-Droid](https://img.shields.io/badge/F--Droid-Repository_Available-1976D2?style=for-the-badge&logo=fdroid&logoColor=white)](https://fdroid.pixelabs.in/)
-![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/PixelabsDev/Calculator-/deploy.yml?branch=main&label=CI%2FCD%20Release&logo=githubactions&logoColor=white&style=for-the-badge)
+![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/PixelabsDev/Calculator/deploy.yml?branch=main&label=CI%2FCD%20Release&logo=githubactions&logoColor=white&style=for-the-badge)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Privacy](https://img.shields.io/badge/Privacy-100%25%20Offline-00C853?style=for-the-badge&logo=shieldcheck&logoColor=white)
@@ -34,7 +34,7 @@ Pixelabs Calculator is officially published and live in **Production** on Google
 |---|---|---|---|
 | **Google Play** | **Production (Public Live)** | [**Get it on Google Play**](https://play.google.com/store/apps/details?id=com.aistudio.calculator.gtypxz)<br>`com.aistudio.calculator.gtypxz` | **Rated for 3+** |
 | **Pixelabs F-Droid** | Official FOSS Repository | [**fdroid.pixelabs.in**](https://fdroid.pixelabs.in/)<br>Fingerprint: `3C3E9EF8F74E8E057FA0EA4965D19DE1E6A223719D0B2D6870FDC59F6B20B55E` | Open Source |
-| **GitHub Releases** | Direct Artifacts | [**Releases**](https://github.com/PixelabsDev/Calculator/releases)<br>Universal `.apk`, Release `.aab`, mapping, symbols | FOSS |
+| **GitHub Releases** | Direct Artifacts | [**Releases**](https://github.com/PixelabsDev/Calculator/releases)<br>Universal `.apk`, Release `.aab`, mapping, dependency inventory | FOSS |
 
 ### Updating an existing installation
 
@@ -59,7 +59,7 @@ For Google Play or F-Droid installations, update through the original channel. O
 - **Trigonometry**: Sine, Cosine, Tangent, and their inverse functions ($\arcsin$, $\arccos$, $\arctan$).
 - **Angle Modes**: Instant toggle between Radians (`RAD`) and Degrees (`DEG`).
 - **Advanced Mathematics**: Natural logarithms ($\ln$), common logarithms ($\log$), powers ($x^y$), square roots ($\sqrt{x}$), factorials ($!$), constants ($\pi$, $e$).
-- **Smart Expression Parser**: Implicit multiplication (`2(3)`, `2π`), percentage evaluations, and automatic parenthesis balancing.
+- **Smart Expression Parser**: Implicit multiplication (`2(3)`, `2π`), postfix percent (10% means 0.1), and automatic parenthesis balancing.
 
 ### 🔄 Adaptive Dual-Orientation Architecture
 - **Portrait Experience**: Focused daily calculation keypad with a smooth expandable scientific drawer and history sheet.
@@ -69,12 +69,14 @@ For Google Play or F-Droid installations, update through the original channel. O
   - **Collapsible Scientific Panel**: Smoothly toggle between full scientific mode and an expanded basic numeric keypad with fluid width transitions.
 
 ### 📜 Calculation History
-- Fast local storage persisting past calculations across app sessions.
+- Room preserves previous calculations during the schema upgrade. The drawer starts with the latest 100 rows and loads earlier results as you scroll.
+- Trigonometric calculations show the original DEG or RAD mode. Recalling them restores that mode. Older entries without this information use your current mode.
+- When an answer has been shortened to fit the display, continuing the calculation can show the original expression in parentheses to retain precision.
 - Tap any past expression to recall it directly into the active calculation canvas.
 - Quick history wipe with haptic confirmation.
 
 ### 🔒 Privacy-First Guarantee
-- **100% Offline Core**: Zero internet permissions required for standard math calculations.
+- **100% Offline Core**: Calculations work without a connection. INTERNET is used for feedback submissions.
 - **Zero Background Tracking**: No third-party ad networks, no analytics trackers, no telemetry SDKs.
 - **Voluntary User Feedback**: User-initiated feedback modal with explicit opt-in consent and optional diagnostic toggles.
 
@@ -83,7 +85,7 @@ For Google Play or F-Droid installations, update through the original channel. O
 ## 🏗 Architecture & Tech Stack
 
 ```
-Calculator-
+Calculator
 ├── app/
 │   ├── src/main/java/com/example/
 │   │   ├── MainActivity.kt               # Jetpack Compose UI & Adaptive Layouts
@@ -91,7 +93,7 @@ Calculator-
 │   │   │   ├── CalculatorViewModel.kt    # State management & expression orchestration
 │   │   │   └── ExpressionParser.kt       # Deterministic recursive-descent math engine
 │   │   └── data/
-│   │       └── HistoryEntry.kt           # Local calculation history data model
+│   │       └── HistoryEntity.kt           # Local calculation history data model
 │   └── src/test/                         # Comprehensive unit & Robolectric test suite
 ├── scripts/
 │   ├── compute-version.py               # Monotonic SemVer calculation engine
@@ -100,100 +102,36 @@ Calculator-
 └── .github/workflows/
     ├── deploy.yml                       # Production-grade Release CI/CD workflow
     ├── build-test-apk.yml               # Continuous Integration Debug Build & Test
-    └── sync-store-assets.yml            # Fastlane Play Store Assets & Metadata Sync
+    └── sync-store-assets.yml            # Play Store Assets & Metadata Sync
 ```
 
 | Layer | Technology |
 |---|---|
 | **Language** | Kotlin 2.0+ |
-| **UI Framework** | Jetpack Compose (BOM 2024.09.00) |
+| **UI Framework** | Jetpack Compose (BOM 2026.06.01) |
 | **Design System** | Material Design 3 (Material You) |
 | **Architecture** | MVVM (Model-View-ViewModel) + Single Source of Truth |
 | **Asynchronous** | Kotlin Coroutines & `StateFlow` |
 | **Testing** | JUnit 4, Robolectric, Roborazzi Screenshot Testing |
-| **Build System** | Gradle 8.7 + Android Gradle Plugin 8.5.2 (Configuration Cache enabled) |
+| **Build System** | Gradle 9.3.1 + Android Gradle Plugin 9.1.1 (Configuration Cache enabled) |
 
 ---
 
-## 🚀 Enterprise DevOps & CI/CD
+## Building and publishing a release
 
-This repository features a **zero-touch, production-grade automated release pipeline** configured via GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)):
+[Build and test](.github/workflows/build-test-apk.yml) checks pull requests with both JVM variants, lint, baseline profile compilation, the debug APK, Python release checks and the feedback Worker tests. Compose UI tests use the debug-only test activity. The release JVM suite covers calculation, state and persistence. Debug installs use a separate application ID ending in `.debug` and the standard debug key.
 
-```mermaid
-flowchart TD
-    subgraph Trigger["1. Trigger & Versioning Engine"]
-        A["Push to main / Workflow Dispatch"]
-        B["Dynamic SemVer & Automated Changelog (scripts/compute-version.py)"]
-        A --> B
-    end
+[The APK update check](.github/workflows/apk-upgrade.yml) exercises two signed GitHub releases on APIs 24 and 35 when the update tooling changes. The emulator computes 7 + 8, checks history, installs the update without uninstalling and verifies the same history again.
 
-    subgraph QualityGates["2. Automated Quality & Security Gates"]
-        C1["Gate 1: Unit, Persistence & Robolectric UI Tests (./gradlew testReleaseUnitTest)"]
-        C2["Gate 2: Static Code Analysis & Android Lint (./gradlew lintRelease)"]
-        C3["Gate 3: Trivy Dependency CVE Vulnerability Audit"]
-        C4["Gate 4: Gitleaks Secret & Credential Detection"]
-        B --> C1 --> C2 --> C3 --> C4
-    end
+[The release workflow](.github/workflows/deploy.yml) runs on main. Publication and Play listing updates share a concurrency group.
 
-    subgraph BuildEngine["3. Deterministic Build & Binary Verification"]
-        D1["Isolated Ephemeral Keystore Injection"]
-        D2["Assemble Release AAB with R8 Obfuscation & Native Symbols"]
-        D3["Bundletool Universal Sideload APK Generation"]
-        D4["Gate 5: Post-Build AAB Size Watchdog (< 10 MB)"]
-        D5["Gate 6: Binary Permission & apksigner Signature Audit"]
-        D6["Cryptographic Keystore Shredding (shred -u -z)"]
-        C4 --> D1 --> D2 --> D3 --> D4 --> D5 --> D6
-    end
+1. Version selection follows conventional commit subjects. The version name must exceed every reserved release tag. The Android code is at least `major × 10000 + minor × 100 + patch` and exceeds the published APK code and the local 190902 baseline. Manual overrides must satisfy the same monotonicity checks.
+2. Gitleaks scans commits. Gradle resolves the app's release runtime components and generates a text inventory. Trivy scans a CycloneDX inventory of those components. Missing scan coverage, HIGH or CRITICAL findings and detected secrets stop the build.
+3. Signing requires the original keystore in `ANDROID_KEYSTORE_BASE64` or `KEYSTORE_BASE64`. Configure `STORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` for that key. Never generate a replacement for an existing app. The workflow checks the 10 MiB AAB limit, APK package, certificate, version, permission list and license assets. The actual signed candidate must retain history through an Android 15 upgrade.
+4. A separate job attests the verified APK and AAB and creates a new GitHub release at the tested commit with the R8 mapping and dependency inventories. The optional native archive is produced only for symbol metadata supplied by the Android build.
+5. Google Play receives the same verified bundle on the **internal** track by default. The Play job requires `PLAY_STORE_JSON_KEY` or `PLAY_SERVICE_ACCOUNT_JSON`. If only Play fails, rerun failed jobs within the 30-day artifact window. Do not rebuild under a published tag. Configure deployment restrictions for the `play-production` environment and require the **Build, Lint & Test** check on main in repository settings.
 
-    subgraph ComplianceSymbols["4. Artifacts, Symbols & Attestation"]
-        E1["Package Native Debug Symbols & mapping.txt"]
-        E2["Generate Dependency Software Bill of Materials (SBOM)"]
-        E3["SLSA Cryptographic Build Provenance Attestation"]
-        D6 --> E1 --> E2 --> E3
-    end
-
-    subgraph Distribution["5. Automated Zero-Touch Distribution"]
-        F1["GitHub Release & Git Tag (AAB, Universal APK, Symbols, Mapping, SBOM)"]
-        F2["Google Play Console Deployment (Production Track Live)"]
-        E3 --> F1
-        E3 --> F2
-    end
-```
-
-### Pipeline Architecture & Quality Gates
-
-The production pipeline enforces an enterprise fail-fast architecture across 14 dedicated steps and 6 strict quality gates:
-
-1. **Automated Dynamic Versioning & Changelog**:
-   - The default `versionCode` is `major × 10000 + minor × 100 + patch`, raised when needed to exceed both the previous GitHub APK and the Gradle baseline of 190902. Manual codes must also exceed both values.
-   - `versionName` dynamically follows Semantic Versioning (`MAJOR.MINOR.PATCH`) deduced from Conventional Commits (`feat` $\to$ minor, `fix` $\to$ patch, `BREAKING CHANGE` $\to$ major).
-   - Generates release notes and Google Play `whatsnew` distribution files automatically.
-
-2. **Strict Multi-Layer Quality & Security Gates**:
-   - **Quality Gate 1 (Unit, Persistence & UI Tests)**: Executes JVM-based Robolectric UI tests, calculation fuzz testing, Room persistence verification, and mathematical parser test suites (`./gradlew testReleaseUnitTest`).
-   - **Quality Gate 2 (Android Lint)**: Enforces code quality, API compliance, and resource integrity (`./gradlew lintRelease`).
-   - **Quality Gate 3 (Trivy CVE Audit)**: Scans filesystem and dependencies for critical/high Common Vulnerabilities and Exposures (CVEs).
-   - **Quality Gate 4 (Gitleaks Secret Scan)**: Scans repository commits to detect and block accidental API keys, tokens, or private secrets.
-   - **Quality Gate 5 (AAB Size Watchdog)**: Verifies that the compiled Android App Bundle does not exceed the strict 10 MB budget.
-   - **Quality Gate 6 (Binary Permission & Signature Audit)**: Uses `apkanalyzer` to verify zero forbidden invasive permissions (`CAMERA`, `LOCATION`, `AD_ID`), and validates APK signature integrity with `apksigner`.
-
-3. **Production Hardening & Artifact Packaging**:
-   - **R8 / ProGuard Optimization**: Code shrinking, resource shrinking, and dead code stripping enabled for optimized release footprint.
-   - **Debug Symbols & Deobfuscation**: Packages R8 `mapping.txt` and native debug symbols (`ndk.debugSymbolLevel = FULL`) for Google Play crash and ANR diagnostics.
-   - **Bundletool Universal APK**: Generates a standalone universal sideload APK for testing across all Android device architectures (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
-   - **Software Bill of Materials (SBOM)**: Produces runtime dependency documentation for supply chain transparency.
-   - **Update compatibility**. Restore the original keystore in `ANDROID_KEYSTORE_BASE64` or `KEYSTORE_BASE64` if missing. The workflow checks the APK package, pinned signing certificate and increasing version code, then installs the previous GitHub APK and updates it on Android 15 before publishing. Never generate a replacement keystore for an existing installation.
-   - **Ephemeral Keystore Shredding**: Injected signing keystore is permanently overwritten and shredded (`shred -u -z`) from runner memory and disk immediately post-build.
-   - **SLSA Provenance**: Cryptographically signs and attests build provenance for tamper-proof software supply chain security.
-
-4. **Automated Dual Distribution**:
-   - **GitHub Releases**: Automatically tags the commit and publishes the release with `.aab`, universal `.apk`, `mapping.txt`, `native-debug-symbols.zip`, and `dependencies-sbom.txt`.
-   - **Google Play Console**: Deploys signed AAB with deobfuscation mapping and debug symbols directly to the target release track. Pixelabs Calculator is currently live in **Production** on Google Play ([`com.aistudio.calculator.gtypxz`](https://play.google.com/store/apps/details?id=com.aistudio.calculator.gtypxz)).
-
-### Supporting Workflows
-
-- [`.github/workflows/build-test-apk.yml`](.github/workflows/build-test-apk.yml): Continuous integration pipeline that compiles and tests debug APKs on pushes and pull requests.
-- [`.github/workflows/sync-store-assets.yml`](.github/workflows/sync-store-assets.yml): On-demand Fastlane workflow that captures Compose UI test screenshots across phone and tablet form factors and synchronizes visual assets and metadata to the Google Play Store.
+The [manual listing workflow](.github/workflows/sync-store-assets.yml) validates a Play edit, then discards it for a dry run or commits it and verifies the screenshot hashes. The [feedback Worker](feedback-worker/README.md) has a separate deployment.
 
 ---
 
@@ -201,14 +139,14 @@ The production pipeline enforces an enterprise fail-fast architecture across 14 
 
 ### Prerequisites
 - **JDK 17** (OpenJDK or Amazon Corretto)
-- **Android SDK** (API Level 34, Build Tools 34.0.0)
+- **Android SDK** (API Level 36.1, Build Tools 36.0.0)
 
 ### Local Build Steps
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/PixelabsDev/Calculator-.git
-   cd Calculator-
+   git clone https://github.com/PixelabsDev/Calculator.git
+   cd Calculator
    ```
 
 2. **Configure SDK Path**:
@@ -219,12 +157,12 @@ The production pipeline enforces an enterprise fail-fast architecture across 14 
 
 3. **Run Unit Tests**:
    ```bash
-   ./gradlew testReleaseUnitTest
+   ./gradlew unitTestGate
    ```
 
 4. **Run Android Lint**:
    ```bash
-   ./gradlew lintRelease
+   ./gradlew lintDebug lintRelease
    ```
 
 5. **Assemble Debug APK**:
@@ -238,7 +176,7 @@ The production pipeline enforces an enterprise fail-fast architecture across 14 
 ## 📄 Privacy Policy & Compliance
 
 Pixelabs Calculator is engineered with privacy as a foundational principle. It is fully compliant with Google Play Store Developer policies and international data protection standards:
-- **100% Offline Calculations**: All formulas, trigonometry, arithmetic, and evaluations run locally on the device CPU with zero internet permissions.
+- **100% Offline Calculations**: All formulas, trigonometry, arithmetic, and evaluations run locally on the device CPU.
 - **Zero Background Tracking**: No third-party ad networks, no analytics trackers, and zero telemetry SDKs.
 - **Voluntary User Feedback**: In-app feedback submissions require explicit, voluntary user opt-in consent with transparent diagnostics toggles.
 - **Central Legal & Trust Center**: [https://policies.pixelabs.in/](https://policies.pixelabs.in/)

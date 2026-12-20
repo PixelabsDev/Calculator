@@ -9,6 +9,8 @@ Cloudflare Worker backend replacing Google Apps Script for the in-app feedback d
 - **Legacy Sheet Compatibility (`A:J`):** Appends `[Timestamp (ISO), Type, Title, Description, Email, Device, OS Version, App Version, Mode, Locale]` below the last row without altering historical entries.
 - **90-Day Auto-Delete Cron (`0 2 * * *`):** Daily scheduled handler removes feedback entries older than 90 days cleanly using `spreadsheets.batchUpdate` (`deleteDimension`), matching legacy `Code.gs` retention behavior.
 
+Only the scheduled job performs retention. Wrangler deploys a SQLite-backed Durable Object for coordinating overlapping jobs per spreadsheet. It stores no feedback. Disable any legacy Apps Script purge trigger on the same sheet before switching. Keep the sheet dedicated to this Worker and avoid manual row reordering during cleanup.
+
 ## Setup & Deployment
 
 1. Create the KV namespace and copy its ID into `wrangler.toml`:
@@ -62,7 +64,7 @@ curl -i -X POST "$WORKER_URL" \
     }
   }'
 
-# 3. Trigger IP rate limit (4th request within 600s -> 429 + Retry-After: 600)
+# 3. Trigger IP rate limit (4th request within 600s -> 429 + Retry-After in remaining seconds)
 for i in 1 2 3 4; do
   curl -s -o /dev/null -w "Request $i -> HTTP %{http_code}\n" \
     -X POST "$WORKER_URL" \

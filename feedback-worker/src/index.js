@@ -1,5 +1,5 @@
 import { getGoogleAccessToken } from "./auth.js";
-import { checkRateLimit, getClientIp, recordRateLimitHit, RATE_LIMIT_WINDOW_SECONDS } from "./rateLimit.js";
+import { checkRateLimit, getClientIp, recordRateLimitHit } from "./rateLimit.js";
 import { appendFeedbackRow, purgeExpiredFeedbackRows } from "./sheets.js";
 import { validateFeedbackPayload } from "./validation.js";
 
@@ -23,21 +23,38 @@ function jsonResponse(body, status, extraHeaders = {}) {
   });
 }
 
-export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.now() } = {}) {
-  async function runRetentionCleanup(env, { accessToken = null, target = null, nowMs = nowProvider() } = {}) {
-    const token = accessToken || (await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, fetchFn, nowMs));
-    const result = await purgeExpiredFeedbackRows(env.SPREADSHEET_ID, token, {
-      sheetName: env.SHEET_NAME,
-      target,
-      fetchFn,
-      nowMs,
-    });
-    console.log(`Retention cleanup finished on "${result.sheetTitle}": deleted ${result.deletedRows} rows.`);
-    return result;
+// Only the daily cron can request cleanup. One Durable Object per sheet
+// serializes the read/delete pair even across Worker isolates and retries.
+export class RetentionCoordinator {
+  constructor(_state, env, fetchFn = fetch, nowProvider = () => Date.now()) {
+    this.env = env;
+    this.fetchFn = fetchFn;
+    this.nowProvider = nowProvider;
+    this.running = null;
   }
 
+  async cleanup() {
+    const env = this.env;
+    const nowMs = this.nowProvider();
+    const token = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, this.fetchFn, nowMs);
+    return purgeExpiredFeedbackRows(env.SPREADSHEET_ID, token, {
+      sheetName: env.SHEET_NAME,
+      fetchFn: this.fetchFn,
+      nowMs,
+    });
+  }
+
+  async fetch() {
+    if (!this.running) {
+      this.running = this.cleanup().finally(() => { this.running = null; });
+    }
+    return Response.json(await this.running);
+  }
+}
+
+export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.now() } = {}) {
   return {
-    async fetch(request, env, ctx) {
+    async fetch(request, env) {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
@@ -103,11 +120,11 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
           {
             status: "error",
             error: "rate_limit_exceeded",
-            message: "Too many feedback submissions. Please wait 10 minutes before trying again.",
-            retryAfter: RATE_LIMIT_WINDOW_SECONDS,
+            message: "Too many feedback submissions. Please try again later.",
+            retryAfter: rateState.retryAfterSeconds,
           },
           429,
-          { "Retry-After": String(RATE_LIMIT_WINDOW_SECONDS) }
+          { "Retry-After": String(rateState.retryAfterSeconds) }
         );
       }
 
@@ -126,19 +143,11 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
           fetchFn,
           now: new Date(nowMs),
         });
-        await recordRateLimitHit(env.RATE_LIMIT_KV, rateState, nowMs);
-
-        // Also purge >90-day rows asynchronously on submission without adding latency to 200 OK
-        if (ctx && typeof ctx.waitUntil === "function") {
-          ctx.waitUntil(
-            runRetentionCleanup(env, {
-              accessToken,
-              target: appendResult.target,
-              nowMs,
-            }).catch((cleanupErr) => {
-              console.error("Background retention cleanup error:", cleanupErr?.message || cleanupErr);
-            })
-          );
+        // The Sheet append is committed. A counter failure cannot undo it.
+        try {
+          await recordRateLimitHit(env.RATE_LIMIT_KV, rateState, nowMs);
+        } catch {
+          console.error("Feedback saved, but rate limit counter persistence failed");
         }
 
         return jsonResponse(
@@ -173,7 +182,11 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
           console.warn("Skipping scheduled feedback retention cleanup: secrets are not configured.");
           return { skipped: true, deletedRows: 0 };
         }
-        return runRetentionCleanup(env, { nowMs: nowProvider() });
+        const coordinator = env.RETENTION_COORDINATOR;
+        const target = coordinator.get(coordinator.idFromName(env.SPREADSHEET_ID));
+        const response = await target.fetch("https://retention.internal/cleanup");
+        if (!response.ok) throw new Error("Retention coordinator failed");
+        return response.json();
       })();
 
       if (ctx && typeof ctx.waitUntil === "function") {

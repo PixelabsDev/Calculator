@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.calculator.CalculatorViewModel
+import com.example.calculator.ThemeMode
 import com.example.data.AppDatabase
 import com.example.data.HistoryDao
 import com.example.data.HistoryEntry
@@ -116,19 +117,16 @@ class CalculatorPersistenceTest {
 
     @Test
     fun testPreferencesPersistence() {
-        val prefs = context.getSharedPreferences("calculator_settings", Context.MODE_PRIVATE)
-
-        // Write user settings
-        prefs.edit()
-            .putString("theme_mode", "DARK")
-            .putBoolean("rad_mode", true)
-            .putBoolean(CalculatorViewModel.PREF_KEY_BLOCK_SCREENSHOTS, true)
-            .apply()
-
-        // Read and assert
-        assertEquals("DARK", prefs.getString("theme_mode", null))
-        assertTrue(prefs.getBoolean("rad_mode", false))
-        assertTrue(prefs.getBoolean(CalculatorViewModel.PREF_KEY_BLOCK_SCREENSHOTS, false))
+        val app = context as android.app.Application
+        CalculatorViewModel(app).apply {
+            setThemeMode(ThemeMode.DARK)
+            setRadMode(true)
+        }
+        val restored = CalculatorViewModel(app)
+        assertEquals(ThemeMode.DARK, restored.themeMode.value)
+        assertTrue(restored.isRadMode.value)
+        restored.restoreHistory(HistoryEntry(expression = "sin(30)", result = "0.5", isRadMode = false))
+        assertFalse(restored.isRadMode.value)
     }
 
     @Test
@@ -159,9 +157,26 @@ class CalculatorPersistenceTest {
     }
 
     @Test
-    fun testDatabaseBuilderHasDestructiveMigrationFallback() {
-        val dbInstance = AppDatabase.getDatabase(context)
-        assertNotNull(dbInstance)
-        assertNotNull(dbInstance.historyDao())
+    fun migrateV1KeepsRowsAndOrdersTimestampTies() = runBlocking {
+        val name = "history-v1-test"
+        context.deleteDatabase(name)
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE calculation_history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, expression TEXT NOT NULL, result TEXT NOT NULL, timestamp INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO calculation_history VALUES (1,'1.234+1','2.234',10),(2,'2+3','5',10)")
+            db.version = 1
+        }
+        val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(AppDatabase.MIGRATION_1_2).build()
+        try {
+            val dao = migrated.historyDao()
+            assertEquals(listOf(2L), dao.getAllHistory(1).first().map { it.id })
+            val rows = dao.getAllHistory().first()
+            assertEquals(2, rows.size)
+            assertEquals("1.234+1", rows.last().expression)
+            assertEquals(null, rows.last().isRadMode)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(name)
+        }
     }
 }

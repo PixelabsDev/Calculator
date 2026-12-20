@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -59,6 +60,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         )
 
         private const val MAX_FULL_DISPLAY_INTEGER_DIGITS = 30L
+        private const val HISTORY_PAGE_SIZE = 100
         private const val TINY_SCIENTIFIC_EXP = -9L
     }
 
@@ -80,6 +82,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _reportSubmitState = MutableStateFlow<ReportSubmitState>(ReportSubmitState.Idle)
     val reportSubmitState: StateFlow<ReportSubmitState> = _reportSubmitState.asStateFlow()
 
+    private var reportJob: Job? = null
+
     fun submitReportToSheet(
         category: String,
         title: String,
@@ -87,7 +91,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         email: String,
         includeDiagnostics: Boolean
     ) {
-        viewModelScope.launch {
+        if (reportJob?.isActive == true) return
+        reportJob = viewModelScope.launch {
             _reportSubmitState.value = ReportSubmitState.Submitting
             val report = UserReport(
                 category = category,
@@ -98,6 +103,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 isRadMode = _isRadMode.value
             )
             val result = reportManager.submitReportToSheet(report)
+            ensureActive()
             val app = getApplication<Application>()
             _reportSubmitState.value = if (result.isSuccess) {
                 ReportSubmitState.Success(app.getString(R.string.feedback_submit_success))
@@ -110,6 +116,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun resetReportSubmitState() {
+        reportJob?.cancel()
+        reportJob = null
         _reportSubmitState.value = ReportSubmitState.Idle
     }
 
@@ -147,8 +155,19 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // List of calculation histories
-    val historyState: StateFlow<List<HistoryEntry>> = repository.allHistory
+    private val historyLimit = MutableStateFlow(HISTORY_PAGE_SIZE)
+
+    fun loadEarlierHistory(loaded: Int) {
+        if (loaded == historyLimit.value) historyLimit.value += HISTORY_PAGE_SIZE
+    }
+
+    fun resetHistoryWindow() {
+        historyLimit.value = HISTORY_PAGE_SIZE
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val historyState: StateFlow<List<HistoryEntry>> = historyLimit
+        .flatMapLatest { repository.recentHistory(it) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -183,7 +202,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _errorResId = MutableStateFlow<Int?>(null)
     val errorResId: StateFlow<Int?> = _errorResId.asStateFlow()
 
-    private val _isRadMode = MutableStateFlow(false) // Default: Deg mode
+    private val _isRadMode = MutableStateFlow(prefs.getBoolean("rad_mode", false))
     val isRadMode: StateFlow<Boolean> = _isRadMode.asStateFlow()
 
     private val _isInvMode = MutableStateFlow(false)
@@ -203,14 +222,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private var displayFitSpec: DisplayFitSpec? = null
     private val _lastEvaluatedValue = MutableStateFlow<BigDecimal?>(null)
     private val _lastPreviewValue = MutableStateFlow<BigDecimal?>(null)
-    private var _lastEvaluatedCR: ConstructiveResult? = null
+    private var lastExpression: String? = null
+    private var lastAngleMode = false
     private var _lastPreviewCR: ConstructiveResult? = null
     private var pendingEqualsJob: Job? = null
     private val _isEvaluating = MutableStateFlow(false)
     val isEvaluating: StateFlow<Boolean> = _isEvaluating.asStateFlow()
     internal var evaluationDispatcher: CoroutineDispatcher = Dispatchers.Default
 
-    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    private val _themeMode = MutableStateFlow(
+        ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme_mode", null) } ?: ThemeMode.SYSTEM
+    )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private fun setResultPreview(text: String) {
@@ -326,15 +348,20 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         return EvaluatedDisplayBundle(crResult, compactValue, formatted)
     }
 
+    private fun cancelPendingEquals() {
+        pendingEqualsJob?.cancel()
+        pendingEqualsJob = null
+        _isEvaluating.value = false
+    }
+
     private fun updateInputField(
         newText: String,
         newCursor: Int = newText.length,
         evaluated: Boolean = false
     ) {
         if (!evaluated) {
-            pendingEqualsJob?.cancel()
-            pendingEqualsJob = null
-            _lastEvaluatedCR = null
+            cancelPendingEquals()
+            lastExpression = null
             _lastEvaluatedValue.value = null
         }
         val clamped = newCursor.coerceIn(0, newText.length)
@@ -403,6 +430,13 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         updateInputField(cleaned, cursor)
     }
 
+    // Room stores canonical dot decimals. Only external input needs grouping removal.
+    fun restoreHistory(entry: HistoryEntry) {
+        entry.isRadMode?.let(::setRadMode)
+        updateInputField(ExpressionFormatter.sanitizeInputText(entry.expression))
+        _cursorDismissSignal.value += 1
+    }
+
     fun setInput(expression: String) {
         val cleaned = ExpressionFormatter.normalizeLocalizedInput(expression)
         updateInputField(cleaned, cleaned.length)
@@ -448,11 +482,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleRadMode() {
         _keypadEventCounter.value += 1
-        _isRadMode.value = !_isRadMode.value
+        setRadMode(!_isRadMode.value)
     }
 
     fun setRadMode(isRad: Boolean) {
+        if (isRad == _isRadMode.value) return
+        cancelPendingEquals()
         _isRadMode.value = isRad
+        prefs.edit().putBoolean("rad_mode", isRad).apply()
     }
 
     fun toggleInvMode() {
@@ -461,15 +498,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleThemeMode() {
-        _themeMode.value = when (_themeMode.value) {
+        val next = when (_themeMode.value) {
             ThemeMode.SYSTEM -> ThemeMode.LIGHT
             ThemeMode.LIGHT -> ThemeMode.DARK
             ThemeMode.DARK -> ThemeMode.SYSTEM
         }
+        setThemeMode(next)
     }
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
+        prefs.edit().putString("theme_mode", mode.name).apply()
     }
 
     fun handleKeyPress(rawKey: String) {
@@ -485,9 +524,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
         when (key) {
             "AC" -> {
-                pendingEqualsJob?.cancel()
-                pendingEqualsJob = null
-                _isEvaluating.value = false
+                cancelPendingEquals()
                 _lastPreviewCR = null
                 _lastPreviewValue.value = null
                 updateInputField("", 0)
@@ -525,7 +562,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 return
             }
             "=" -> {
-                if (current.isEmpty()) return
+                if (current.isEmpty() || isInResultState) return
 
                 var evalInput = current
                 val openCount = evalInput.count { it == '(' }
@@ -534,8 +571,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     evalInput += ")".repeat(openCount - closeCount)
                 }
 
-                pendingEqualsJob?.cancel()
-                pendingEqualsJob = null
+                cancelPendingEquals()
                 val radMode = _isRadMode.value
 
                 if (ExpressionParser.isHeavyExpression(evalInput)) {
@@ -582,7 +618,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val shouldStartFresh = isInResultState &&
             !hasSelection &&
             (current == "Error" || isFreshStartKey(key))
-        val before = if (shouldStartFresh) "" else current.substring(0, selStart)
+        val before = when {
+            shouldStartFresh -> ""
+            isInResultState && !hasSelection && key in setOf("+", "-", "×", "÷", "^", "%", "!") ->
+                continuationOperand(current)
+            else -> current.substring(0, selStart)
+        }
         val after = if (shouldStartFresh) "" else current.substring(selEnd)
         val lastBefore = before.lastOrNull()
 
@@ -696,6 +737,25 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // Keep the operand visible and replayable in history. A rounded display is
+    // never substituted for the original expression. Parentheses also preserve
+    // the sign of a negative result when applying powers or postfix operators.
+    private fun continuationOperand(display: String): String {
+        val value = _lastEvaluatedValue.value ?: return display
+        val source = lastExpression ?: return display
+        val changedMode = lastAngleMode != _isRadMode.value && source.hasAngleFunction()
+        val operand = when {
+            changedMode -> value.stripTrailingZeros().toString().lowercase(Locale.ROOT)
+            display.toBigDecimalOrNull()?.compareTo(value) != 0 ||
+                value.stripTrailingZeros().precision() >= ExpressionParser.CR_ROUND_MC.precision ||
+                ('e' in display && !ExpressionParser.isSingleNumericLiteral(source)) -> return "($source)"
+            else -> display
+        }
+        return if (operand.startsWith("-")) "($operand)" else operand
+    }
+
+    private fun String.hasAngleFunction() = contains("sin") || contains("cos") || contains("tan")
+
     private fun insertWithImplicitMultiply(before: String, after: String, token: String) {
         val lastBefore = before.lastOrNull()
         val insert = if (lastBefore != null && (lastBefore.isDigit() || lastBefore in POSTFIX_MULTIPLY_TRIGGERS)) {
@@ -737,12 +797,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             (!originalInput.contains('e', ignoreCase = true) &&
                 ExpressionParser.isSingleNumericLiteral(originalInput))
         if (!isTrivial) {
+            val mode = _isRadMode.value.takeIf { evalInput.hasAngleFunction() }
             viewModelScope.launch {
                 try {
                     repository.insert(
                         HistoryEntry(
                             expression = evalInput,
-                            result = formattedResult
+                            result = formattedResult,
+                            isRadMode = mode
                         )
                     )
                 } catch (t: Throwable) {
@@ -751,7 +813,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        _lastEvaluatedCR = bundle.crResult
+        lastExpression = evalInput
+        lastAngleMode = _isRadMode.value
         _lastEvaluatedValue.value = rawResult
         _lastPreviewCR = null
         _lastPreviewValue.value = null
@@ -760,7 +823,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun applyEqualsFailure(e: Throwable) {
-        _lastEvaluatedCR = null
+        lastExpression = null
         _lastEvaluatedValue.value = null
         _isResultState.value = false
         _isCursorVisible.value = true

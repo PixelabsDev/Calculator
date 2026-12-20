@@ -73,12 +73,12 @@ export function validateFeedbackPayload(rawBody) {
   }
 
   const diagObj = rawBody.diagnostics || {};
-  const includeDiagnostics = rawBody.includeDiagnostics !== false;
+  const includeDiagnostics = rawBody.includeDiagnostics === true;
 
   const category = readBoundedField(rawBody, ["category"], "Feedback", 64);
   const title = readBoundedField(rawBody, ["title"], "User Feedback", 150);
 
-  const appVersion = readBoundedField(diagObj, ["appVersion"], readBoundedField(rawBody, ["appVersion"], "N/A", 64), 64);
+  const appVersion = includeDiagnostics ? readBoundedField(diagObj, ["appVersion"], readBoundedField(rawBody, ["appVersion"], "N/A", 64), 64) : "N/A";
   const os = includeDiagnostics
     ? readBoundedField(diagObj, ["os", "androidVersion"], readBoundedField(rawBody, ["os", "androidVersion"], "N/A"), 100)
     : "N/A (Omitted by user)";
