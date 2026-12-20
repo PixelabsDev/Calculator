@@ -63,10 +63,13 @@ jobs:
           cache: gradle
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: 'platform-tools build-tools;36.0.0 cmdline-tools;latest'
+          packages: 'platform-tools ndk;28.2.13676358 build-tools;36.0.0 cmdline-tools;latest'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+
+      - name: Build AndroidX graphics-path with matching native symbols
+        run: bash scripts/build-path-symbols.sh
 
       - name: Read the last published GitHub APK
         id: baseline
