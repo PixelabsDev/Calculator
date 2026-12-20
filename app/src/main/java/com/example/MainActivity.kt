@@ -1506,7 +1506,7 @@ private fun BoxScope.EvaluationWavyIndicator(
  * - Instant handle & toolbar collapse when any calculator keypad key or far-edge tap occurs.
  * - Pixel-exact single-line typography auto-scaling via [TextMeasurer] and [DisplayTypographyScaler].
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CalculatorExpressionDisplay(
     fieldValue: TextFieldValue,
