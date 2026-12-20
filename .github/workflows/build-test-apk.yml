@@ -45,11 +45,14 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
-          packages: 'platform-tools build-tools;36.0.0'
+          packages: 'platform-tools ndk;28.2.13676358 build-tools;36.0.0'
           accept-android-sdk-licenses: true
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
+
+      - name: Build AndroidX graphics-path with matching native symbols
+        run: bash scripts/build-path-symbols.sh
 
       - name: Run Unit Tests
         run: ./gradlew unitTestGate --stacktrace
@@ -93,6 +96,11 @@ jobs:
 
       - name: Verify Baseline Profile & Release ArtProfile Compilation
         run: ./gradlew compileReleaseArtProfile --stacktrace
+
+      - name: Verify native debug metadata in the release bundle
+        run: |
+          ./gradlew :app:bundleRelease --stacktrace
+          python3 scripts/bundle_debug_symbols.py app/build/outputs/bundle/release/app-release.aab
 
       - name: Build Debug APK
         run: |

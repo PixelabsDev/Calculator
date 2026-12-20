@@ -411,7 +411,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
      * Handles interactive cursor movement, text selection, or physical keyboard input
      * from the Compose expression [androidx.compose.foundation.text.BasicTextField].
      */
-    fun onInputFieldValueChange(newValue: TextFieldValue) {
+    fun onInputFieldValueChange(newValue: TextFieldValue, canonical: Boolean = false) {
         val current = _inputFieldState.value
         if (newValue.text == current.text) {
             if (_isResultState.value) {
@@ -424,6 +424,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
+        if (canonical) {
+            updateInputField(newValue.text, newValue.selection.end)
+            return
+        }
         // Physical keyboard / paste edits: sanitize whitespace/invisible chars and normalize symbols
         val rawText = newValue.text
         val rawCursor = newValue.selection.end.coerceIn(0, rawText.length)
