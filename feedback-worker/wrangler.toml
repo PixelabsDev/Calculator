@@ -4,6 +4,20 @@ compatibility_date = "2024-11-01"
 workers_dev = true
 account_id = "9625fe01935fe2d1dd51d4165f237a99"
 
+# Invocation logs can include client IPs and headers. Persist only custom events.
+[observability]
+enabled = true
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = false
+persist = true
+
+[observability.traces]
+enabled = false
+
 # Daily 02:00 UTC Cron Trigger: mirrors legacy Code.gs 90-day retention cleanup
 [triggers]
 crons = ["0 2 * * *"]

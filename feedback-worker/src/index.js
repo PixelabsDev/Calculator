@@ -23,6 +23,25 @@ function jsonResponse(body, status, extraHeaders = {}) {
   });
 }
 
+// Cloudflare can attach URL metadata to console events. Only emit HTTP logs
+// for the bare endpoint. Never pass request data or caught errors to console.
+function observeFetch(handle) {
+  return async (request, env) => {
+    const loggable = request.url === new URL(request.url).origin + "/";
+    const reportError = (event) => {
+      if (loggable) console.error({ event });
+    };
+    try {
+      const response = await handle(request, env, reportError);
+      if (loggable) console.log({ event: "feedback.http", status: response.status });
+      return response;
+    } catch {
+      reportError("feedback.unexpected_error");
+      throw new Error("Feedback handler failed");
+    }
+  };
+}
+
 // Only the daily cron can request cleanup. One Durable Object per sheet
 // serializes the read/delete pair even across Worker isolates and retries.
 export class RetentionCoordinator {
@@ -36,12 +55,21 @@ export class RetentionCoordinator {
   async cleanup() {
     const env = this.env;
     const nowMs = this.nowProvider();
-    const token = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, this.fetchFn, nowMs);
-    return purgeExpiredFeedbackRows(env.SPREADSHEET_ID, token, {
-      sheetName: env.SHEET_NAME,
-      fetchFn: this.fetchFn,
-      nowMs,
-    });
+    let stage = "auth";
+    try {
+      const token = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, this.fetchFn, nowMs);
+      stage = "sheets";
+      const result = await purgeExpiredFeedbackRows(env.SPREADSHEET_ID, token, {
+        sheetName: env.SHEET_NAME,
+        fetchFn: this.fetchFn,
+        nowMs,
+      });
+      console.log({ event: "retention.coordinator_complete", deletedRows: result.deletedRows });
+      return result;
+    } catch {
+      console.error({ event: "retention.coordinator_error", stage });
+      throw new Error("Retention coordinator failed");
+    }
   }
 
   async fetch() {
@@ -54,7 +82,7 @@ export class RetentionCoordinator {
 
 export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.now() } = {}) {
   return {
-    async fetch(request, env) {
+    fetch: observeFetch(async (request, env, reportError) => {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
@@ -107,8 +135,8 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
       try {
         const clientIp = getClientIp(request);
         rateState = await checkRateLimit(env?.RATE_LIMIT_KV, clientIp, nowMs);
-      } catch (err) {
-        console.error("Rate limiter error:", err);
+      } catch {
+        reportError("feedback.kv_read_error");
         return jsonResponse(
           { status: "error", error: "server_error", message: "Rate limit store unavailable." },
           500
@@ -129,14 +157,17 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
       }
 
       if (!env?.GOOGLE_SERVICE_ACCOUNT_JSON || !env?.SPREADSHEET_ID) {
+        reportError("feedback.configuration_error");
         return jsonResponse(
           { status: "error", error: "server_misconfigured", message: "Backend secrets are not configured." },
           500
         );
       }
 
+      let stage = "auth";
       try {
         const accessToken = await getGoogleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON, fetchFn, nowMs);
+        stage = "sheets";
         const appendResult = await appendFeedbackRow(env.SPREADSHEET_ID, accessToken, validation.data, {
           sheetName: env.SHEET_NAME,
           kv: env.RATE_LIMIT_KV,
@@ -147,7 +178,7 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
         try {
           await recordRateLimitHit(env.RATE_LIMIT_KV, rateState, nowMs);
         } catch {
-          console.error("Feedback saved, but rate limit counter persistence failed");
+          reportError("feedback.kv_write_error");
         }
 
         return jsonResponse(
@@ -163,8 +194,8 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
           },
           200
         );
-      } catch (err) {
-        console.error("Google Sheets sync error:", err?.message || err);
+      } catch {
+        reportError(stage === "auth" ? "feedback.auth_error" : "feedback.sheets_error");
         return jsonResponse(
           {
             status: "error",
@@ -174,20 +205,26 @@ export function createWorkerHandler({ fetchFn = fetch, nowProvider = () => Date.
           502
         );
       }
-    },
+    }),
 
     async scheduled(_event, env, ctx) {
       const task = (async () => {
+        console.log({ event: "retention.cron_start" });
         if (!env?.GOOGLE_SERVICE_ACCOUNT_JSON || !env?.SPREADSHEET_ID) {
-          console.warn("Skipping scheduled feedback retention cleanup: secrets are not configured.");
+          console.error({ event: "retention.cron_skipped" });
           return { skipped: true, deletedRows: 0 };
         }
         const coordinator = env.RETENTION_COORDINATOR;
         const target = coordinator.get(coordinator.idFromName(env.SPREADSHEET_ID));
         const response = await target.fetch("https://retention.internal/cleanup");
         if (!response.ok) throw new Error("Retention coordinator failed");
-        return response.json();
-      })();
+        const result = await response.json();
+        console.log({ event: "retention.cron_complete" });
+        return result;
+      })().catch(() => {
+        console.error({ event: "retention.cron_error" });
+        throw new Error("Scheduled retention failed");
+      });
 
       if (ctx && typeof ctx.waitUntil === "function") {
         ctx.waitUntil(task);
