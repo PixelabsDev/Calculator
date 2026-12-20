@@ -8,6 +8,11 @@ on:
     paths-ignore:
       - 'feedback-worker/**'
       - '.github/workflows/deploy.yml'
+      - '.github/workflows/sync-store-assets.yml'
+      - 'fastlane/metadata/android/en-US/images/phoneScreenshots/*.png'
+      - 'fastlane/metadata/android/en-US/images/sevenInchScreenshots/*.png'
+      - 'fastlane/metadata/android/en-US/images/tenInchScreenshots/*.png'
+      - 'fastlane/marketing/en-US/*Screenshots/*.png'
   workflow_dispatch:
     inputs:
       track:
