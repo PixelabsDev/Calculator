@@ -1552,7 +1552,8 @@ fun CalculatorExpressionDisplay(
         ThousandsOutputTransformation(localeProvider = { latestLocale })
     }
     val pasteContext = LocalContext.current
-    val pasteSanitizingInputTransformation = remember(pasteContext) {
+    val pasteResources = androidx.compose.ui.platform.LocalResources.current
+    val pasteSanitizingInputTransformation = remember(pasteContext, pasteResources) {
         InputTransformation {
             // Only inserted text is localized. Existing digits already use canonical dots.
             for (index in changes.changeCount - 1 downTo 0) {
@@ -1565,7 +1566,7 @@ fun CalculatorExpressionDisplay(
                     val value = ExpressionFormatter.normalizeLocalizedInput(number, latestLocale)
                     val label = if ('.' in value) R.string.paste_decimal else R.string.paste_integer
                     val separator = ExpressionFormatter.localeSeparators(latestLocale).first
-                    val message = pasteContext.getString(label, value.replace('.', separator))
+                    val message = pasteResources.getString(label, value.replace('.', separator))
                     android.widget.Toast.makeText(pasteContext, message, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
