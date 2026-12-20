@@ -33,12 +33,22 @@ class CalculationRegressionTest {
         vm.setInput("10^30+1")
         press("=", "-", "1", "0", "^", "3", "0", "=")
         assertEquals("1", vm.inputState.value)
+        vm.setInput("10^100+1")
+        press("=", "-", "1", "0", "^", "1", "0", "0", "=")
+        assertEquals("1", vm.inputState.value)
         vm.setInput("(-2)")
         press("=", "^", "2", "=")
         assertEquals("4", vm.inputState.value)
         vm.setInput("-2^2")
         press("=")
         assertEquals("-4", vm.inputState.value)
+    }
+
+    @Test fun largeLiteralsAndFactorialsLeaveTheMainThread() {
+        assertTrue(ExpressionParser.isHeavyExpression("9999!"))
+        assertTrue(ExpressionParser.isHeavyExpression("1e99999"))
+        assertTrue(ExpressionParser.isHeavyExpression("10^9999"))
+        assertFalse(ExpressionParser.isHeavyExpression("1+2"))
     }
 
     @Test fun historyUsesCanonicalDecimalsWhilePasteAcceptsGrouping() {

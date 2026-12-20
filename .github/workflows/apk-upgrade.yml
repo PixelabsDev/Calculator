@@ -13,6 +13,14 @@ permissions:
   contents: read
 jobs:
   update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 24
+            arch: x86
+          - api: 35
+            arch: x86_64
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -31,5 +39,7 @@ jobs:
           gh release download v19.18.0 --pattern '*-universal.apk' --output candidate.apk
       - uses: ./.github/actions/test-apk-update
         with:
+          api: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
           previous: previous.apk
           candidate: candidate.apk
