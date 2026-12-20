@@ -778,41 +778,32 @@ class ExpressionParser(private val isRadMode: Boolean) {
         return RealNode(cr = sinVal.divide(cosVal), log2Hint = 4)
     }
 
-    private fun clampUnitCR(arg: RealNode): CR {
-        val aboveOne = arg.cr.compareTo(CR.ONE, -120) > 0
-        if (aboveOne) {
-            if (arg.cr.compareTo(CR_UNIT_CLAMP_MAX, -120) <= 0) {
-                return CR.ONE
-            }
-            throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
-        }
-        val belowNegOne = arg.cr.compareTo(CR_NEG_ONE, -120) < 0
-        if (belowNegOne) {
-            if (arg.cr.compareTo(CR_UNIT_CLAMP_MIN, -120) >= 0) {
-                return CR_NEG_ONE
-            }
+    private fun checkedUnitCR(arg: RealNode): CR {
+        // Check the constructive value before rounding the displayed result.
+        val precision = arg.zeroSearchBit(minNegativeExp10Hint)
+        if (arg.cr.compareTo(CR.ONE, precision) > 0 || arg.cr.compareTo(CR_NEG_ONE, precision) < 0) {
             throw CalculatorMathException(MathErrorType.UNDEFINED, "Undefined")
         }
         return arg.cr
     }
 
     private fun evalAsin(arg: RealNode): RealNode {
-        val clamped = clampUnitCR(arg)
-        if (clamped.compareTo(CR.ONE, -200) == 0) {
+        val unitValue = checkedUnitCR(arg)
+        if (unitValue.compareTo(CR.ONE, -200) == 0) {
             return if (isRadMode) {
                 RealNode(cr = CR_HALF_PI, log2Hint = 1)
             } else {
                 RealNode(cr = CR.valueOf(90), exactInt = BigInteger.valueOf(90), log2Hint = 7)
             }
         }
-        if (clamped.compareTo(CR_NEG_ONE, -200) == 0) {
+        if (unitValue.compareTo(CR_NEG_ONE, -200) == 0) {
             return if (isRadMode) {
                 RealNode(cr = CR_HALF_PI.negate(), log2Hint = 1)
             } else {
                 RealNode(cr = CR.valueOf(-90), exactInt = BigInteger.valueOf(-90), log2Hint = 7)
             }
         }
-        val radRes = UnaryCRFunction.asinFunction.execute(clamped)
+        val radRes = UnaryCRFunction.asinFunction.execute(unitValue)
         return if (isRadMode) {
             RealNode(cr = radRes, log2Hint = 1)
         } else {
@@ -821,18 +812,18 @@ class ExpressionParser(private val isRadMode: Boolean) {
     }
 
     private fun evalAcos(arg: RealNode): RealNode {
-        val clamped = clampUnitCR(arg)
-        if (clamped.compareTo(CR.ONE, -200) == 0) {
+        val unitValue = checkedUnitCR(arg)
+        if (unitValue.compareTo(CR.ONE, -200) == 0) {
             return RealNode(CR.ZERO, BigInteger.ZERO, null, isKnownZero = true)
         }
-        if (clamped.compareTo(CR_NEG_ONE, -200) == 0) {
+        if (unitValue.compareTo(CR_NEG_ONE, -200) == 0) {
             return if (isRadMode) {
                 RealNode(cr = CR.PI, log2Hint = 2)
             } else {
                 RealNode(cr = CR.valueOf(180), exactInt = BigInteger.valueOf(180), log2Hint = 8)
             }
         }
-        val radRes = UnaryCRFunction.acosFunction.execute(clamped)
+        val radRes = UnaryCRFunction.acosFunction.execute(unitValue)
         return if (isRadMode) {
             RealNode(cr = radRes, log2Hint = 2)
         } else {
@@ -1269,9 +1260,6 @@ class ExpressionParser(private val isRadMode: Boolean) {
         private val CR_LN10 = CR_TEN.ln()
         private val CR_MAX_FACTORIAL = CR.valueOf(MAX_FACTORIAL)
         private val CR_MAX_POWER_EXPONENT = CR.valueOf(MAX_POWER_EXPONENT)
-        private val CR_UNIT_CLAMP_EPS = CR.valueOf(BigInteger.TEN.pow(12)).inverse()
-        private val CR_UNIT_CLAMP_MAX = CR.ONE.add(CR_UNIT_CLAMP_EPS)
-        private val CR_UNIT_CLAMP_MIN = CR_NEG_ONE.subtract(CR_UNIT_CLAMP_EPS)
 
         private val KNOWN_FUNCTIONS = setOf(
             "sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "sqrt"

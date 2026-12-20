@@ -526,7 +526,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                                             isResultState = isResultState,
                                             isCursorVisible = isCursorVisible,
                                             activeLocale = currentLocale,
-                                            onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
+                                            onFieldValueChange = { viewModel.onInputFieldValueChange(it, canonical = true) },
                                             onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
                                             previewResult = displayPreview,
                                             inputSizeTiers = DisplayTypographyScaler.PORTRAIT_INPUT_SIZES_SP,
@@ -1551,18 +1551,23 @@ fun CalculatorExpressionDisplay(
     val outputTransformation = remember {
         ThousandsOutputTransformation(localeProvider = { latestLocale })
     }
-    val pasteSanitizingInputTransformation = remember {
+    val pasteContext = LocalContext.current
+    val pasteSanitizingInputTransformation = remember(pasteContext) {
         InputTransformation {
-            val raw = asCharSequence().toString()
-            val sanitized = ExpressionFormatter.normalizeLocalizedInput(raw, latestLocale)
-            if (sanitized != raw) {
-                val cursorEnd = selection.end.coerceIn(0, raw.length)
-                val sanitizedPrefixLen = ExpressionFormatter.normalizeLocalizedInput(
-                    raw.substring(0, cursorEnd),
-                    latestLocale
-                ).length.coerceIn(0, sanitized.length)
-                replace(0, length, sanitized)
-                selection = TextRange(sanitizedPrefixLen)
+            // Only inserted text is localized. Existing digits already use canonical dots.
+            for (index in changes.changeCount - 1 downTo 0) {
+                val range = changes.getRange(index)
+                if (range.collapsed) continue
+                val raw = asCharSequence().substring(range.min, range.max)
+                val sanitized = ExpressionFormatter.normalizeLocalizedInput(raw, latestLocale)
+                if (raw != sanitized) replace(range.min, range.max, sanitized)
+                ExpressionFormatter.ambiguousPaste(raw)?.let { number ->
+                    val value = ExpressionFormatter.normalizeLocalizedInput(number, latestLocale)
+                    val label = if ('.' in value) R.string.paste_decimal else R.string.paste_integer
+                    val separator = ExpressionFormatter.localeSeparators(latestLocale).first
+                    val message = pasteContext.getString(label, value.replace('.', separator))
+                    android.widget.Toast.makeText(pasteContext, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -2216,7 +2221,7 @@ fun LandscapeCalculatorLayout(
                         isResultState = isResultState,
                         isCursorVisible = isCursorVisible,
                         activeLocale = activeLocale,
-                        onFieldValueChange = { viewModel.onInputFieldValueChange(it) },
+                        onFieldValueChange = { viewModel.onInputFieldValueChange(it, canonical = true) },
                         onEdgeTapSnapCursor = { targetIndex -> viewModel.moveCursorTo(targetIndex, dismissHandle = true) },
                         previewResult = result,
                         inputSizeTiers = DisplayTypographyScaler.LANDSCAPE_INPUT_SIZES_SP,

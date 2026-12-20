@@ -97,4 +97,6 @@
     <string name="error_undefined">अपरिभाषित</string>
     <string name="error_value_too_large">मान बहुत बड़ा है</string>
     <string name="error_format">प्रारूप त्रुटि</string>
+    <string name="paste_decimal">दशमलव संख्या — %1$s</string>
+    <string name="paste_integer">पूर्ण संख्या — %1$s</string>
 </resources>
