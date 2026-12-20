@@ -130,12 +130,14 @@ def main():
         # 2. Upload Screenshots for Each Device Category
         images_dir = os.path.join(args.metadata_dir, "images")
         print("=== Uploading Real UI Screenshots to Google Play Console ===")
+        expected = {}
         for cat_key, subfolder in SCREENSHOT_CATEGORIES.items():
             folder_path = os.path.join(images_dir, subfolder)
             png_files = sorted([f for f in os.listdir(folder_path) if f.endswith(".png")])
             
             print(f"\nProcessing category: '{cat_key}' ({len(png_files)} screenshots)...")
             
+            expected[cat_key] = []
             # Delete old screenshots in this category
             try:
                 service.edits().images().deleteall(
@@ -146,7 +148,8 @@ def main():
                 ).execute()
                 print(f"  ✓ Cleared previous {cat_key} screenshots on Google Play Console.")
             except HttpError as e:
-                print(f"  (Note: deleteall for {cat_key} returned {e.resp.status})")
+                if e.resp.status != 404:
+                    raise
 
             # Upload each screenshot
             for idx, f in enumerate(png_files, start=1):
@@ -159,11 +162,13 @@ def main():
                     imageType=cat_key,
                     media_body=media
                 ).execute()
+                expected[cat_key].append(res["image"]["sha256"])
                 print(f"  ✓ [{idx}/{len(png_files)}] Uploaded {subfolder}/{f} -> ID: {res.get('id', 'N/A')}")
 
         print("\nAll screenshot categories uploaded to transaction edit.")
 
         # 3. Commit or Validate
+        service.edits().validate(packageName=args.package_name, editId=edit_id).execute()
         if args.validate_only:
             print("\n=== Dry Run Completed (--validate-only set). Discarding Edit ===")
             service.edits().delete(packageName=args.package_name, editId=edit_id).execute()
@@ -194,7 +199,6 @@ def main():
         verify_edit = service.edits().insert(body={}, packageName=args.package_name).execute()
         verify_edit_id = verify_edit["id"]
         
-        all_verified = True
         try:
             for cat_key in SCREENSHOT_CATEGORIES.keys():
                 resp = service.edits().images().list(
@@ -208,15 +212,12 @@ def main():
                 print(f"  • {cat_key}: Found {len(live_images)} active screenshots in Google Play Console.")
                 for img in live_images:
                     print(f"      - ID: {img.get('id')}, SHA256: {img.get('sha256', 'N/A')[:16]}...")
-                if len(live_images) < 4:
-                    all_verified = False
+                if [image["sha256"] for image in live_images] != expected[cat_key]:
+                    raise RuntimeError(f"Unexpected images or order for {cat_key}")
         finally:
             service.edits().delete(packageName=args.package_name, editId=verify_edit_id).execute()
 
-        if all_verified:
-            print("\n🎉 VERIFICATION PASSED: All 12 real screenshots and metadata are 100% LIVE on Google Play Console!")
-        else:
-            print("\n⚠️ Note: Some screenshot categories had fewer than 4 images listed. Check Google Play Console UI.")
+        print("Verified uploaded screenshot hashes and order on Google Play.")
 
     except Exception as e:
         print(f"\n❌ Error during sync: {e}", file=sys.stderr)
