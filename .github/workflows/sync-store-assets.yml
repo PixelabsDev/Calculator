@@ -8,6 +8,11 @@ on:
       - '.github/workflows/sync-store-assets.yml'
   workflow_dispatch:
     inputs:
+      include_listing_text:
+        description: 'Also update the en-US title and descriptions from Fastlane'
+        required: true
+        type: boolean
+        default: false
       regenerate_screenshots:
         description: 'Also capture raw Compose screenshots as a separate preview artifact'
         required: true
@@ -113,16 +118,24 @@ jobs:
         env:
           PLAY_KEY_FILE: ${{ steps.play-auth.outputs.key_path }}
           VALIDATE_ONLY: ${{ inputs.validate_only }}
+          INCLUDE_LISTING_TEXT: ${{ inputs.include_listing_text }}
         run: |
+          metadata_dir="fastlane/metadata/android/en-US"
+          if [ "$INCLUDE_LISTING_TEXT" != "true" ]; then
+            # The sync script patches listing text only when the text files exist.
+            images_only=$(mktemp -d)
+            cp -R "$metadata_dir/images" "$images_only/"
+            metadata_dir="$images_only"
+          fi
           VALIDATE_FLAG=""
-          if [ "$VALIDATE_ONLY" = "true" ]; then
+          if [ "$VALIDATE_ONLY" != "false" ]; then
             VALIDATE_FLAG="--validate-only"
           fi
-          
+
           python3 scripts/sync_play_store_assets.py \
             --key-file "$PLAY_KEY_FILE" \
             --package-name "com.aistudio.calculator.gtypxz" \
-            --metadata-dir "fastlane/metadata/android/en-US" \
+            --metadata-dir "$metadata_dir" \
             $VALIDATE_FLAG
 
       - name: Clean up Credentials
