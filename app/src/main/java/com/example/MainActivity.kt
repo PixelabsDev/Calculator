@@ -660,7 +660,7 @@ fun CalculatorAppScreen(viewModel: CalculatorViewModel = viewModel()) {
                             locale = currentLocale,
                             expression = inputFieldValue.text,
                             onSelect = {
-                                viewModel.setInput(it)
+                                viewModel.restoreHistory(it)
                                 history.moveTo(false)
                             },
                             onClear = { showClearHistoryDialog = true }

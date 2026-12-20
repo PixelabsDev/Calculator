@@ -203,7 +203,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private var displayFitSpec: DisplayFitSpec? = null
     private val _lastEvaluatedValue = MutableStateFlow<BigDecimal?>(null)
     private val _lastPreviewValue = MutableStateFlow<BigDecimal?>(null)
-    private var _lastEvaluatedCR: ConstructiveResult? = null
+    private var lastExpression: String? = null
+    private var lastAngleMode = false
     private var _lastPreviewCR: ConstructiveResult? = null
     private var pendingEqualsJob: Job? = null
     private val _isEvaluating = MutableStateFlow(false)
@@ -326,15 +327,20 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         return EvaluatedDisplayBundle(crResult, compactValue, formatted)
     }
 
+    private fun cancelPendingEquals() {
+        pendingEqualsJob?.cancel()
+        pendingEqualsJob = null
+        _isEvaluating.value = false
+    }
+
     private fun updateInputField(
         newText: String,
         newCursor: Int = newText.length,
         evaluated: Boolean = false
     ) {
         if (!evaluated) {
-            pendingEqualsJob?.cancel()
-            pendingEqualsJob = null
-            _lastEvaluatedCR = null
+            cancelPendingEquals()
+            lastExpression = null
             _lastEvaluatedValue.value = null
         }
         val clamped = newCursor.coerceIn(0, newText.length)
@@ -403,6 +409,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         updateInputField(cleaned, cursor)
     }
 
+    // Room stores canonical dot decimals. Only external input needs grouping removal.
+    fun restoreHistory(entry: HistoryEntry) {
+        updateInputField(ExpressionFormatter.sanitizeInputText(entry.expression))
+        _cursorDismissSignal.value += 1
+    }
+
     fun setInput(expression: String) {
         val cleaned = ExpressionFormatter.normalizeLocalizedInput(expression)
         updateInputField(cleaned, cleaned.length)
@@ -448,10 +460,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleRadMode() {
         _keypadEventCounter.value += 1
-        _isRadMode.value = !_isRadMode.value
+        setRadMode(!_isRadMode.value)
     }
 
     fun setRadMode(isRad: Boolean) {
+        if (isRad == _isRadMode.value) return
+        cancelPendingEquals()
         _isRadMode.value = isRad
     }
 
@@ -485,9 +499,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
         when (key) {
             "AC" -> {
-                pendingEqualsJob?.cancel()
-                pendingEqualsJob = null
-                _isEvaluating.value = false
+                cancelPendingEquals()
                 _lastPreviewCR = null
                 _lastPreviewValue.value = null
                 updateInputField("", 0)
@@ -525,7 +537,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 return
             }
             "=" -> {
-                if (current.isEmpty()) return
+                if (current.isEmpty() || isInResultState) return
 
                 var evalInput = current
                 val openCount = evalInput.count { it == '(' }
@@ -534,8 +546,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     evalInput += ")".repeat(openCount - closeCount)
                 }
 
-                pendingEqualsJob?.cancel()
-                pendingEqualsJob = null
+                cancelPendingEquals()
                 val radMode = _isRadMode.value
 
                 if (ExpressionParser.isHeavyExpression(evalInput)) {
@@ -582,7 +593,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val shouldStartFresh = isInResultState &&
             !hasSelection &&
             (current == "Error" || isFreshStartKey(key))
-        val before = if (shouldStartFresh) "" else current.substring(0, selStart)
+        val before = when {
+            shouldStartFresh -> ""
+            isInResultState && !hasSelection && key in setOf("+", "-", "×", "÷", "^", "%", "!") ->
+                continuationOperand(current)
+            else -> current.substring(0, selStart)
+        }
         val after = if (shouldStartFresh) "" else current.substring(selEnd)
         val lastBefore = before.lastOrNull()
 
@@ -696,6 +712,24 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    // Keep the operand visible and replayable in history. A rounded display is
+    // never substituted for the original expression. Parentheses also preserve
+    // the sign of a negative result when applying powers or postfix operators.
+    private fun continuationOperand(display: String): String {
+        val value = _lastEvaluatedValue.value ?: return display
+        val source = lastExpression ?: return display
+        val changedMode = lastAngleMode != _isRadMode.value && source.hasAngleFunction()
+        val operand = when {
+            changedMode -> value.stripTrailingZeros().toString().lowercase(Locale.ROOT)
+            display.toBigDecimalOrNull()?.compareTo(value) != 0 ||
+                value.precision() >= ExpressionParser.CR_ROUND_MC.precision -> return "($source)"
+            else -> display
+        }
+        return if (operand.startsWith("-")) "($operand)" else operand
+    }
+
+    private fun String.hasAngleFunction() = contains("sin") || contains("cos") || contains("tan")
+
     private fun insertWithImplicitMultiply(before: String, after: String, token: String) {
         val lastBefore = before.lastOrNull()
         val insert = if (lastBefore != null && (lastBefore.isDigit() || lastBefore in POSTFIX_MULTIPLY_TRIGGERS)) {
@@ -751,7 +785,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        _lastEvaluatedCR = bundle.crResult
+        lastExpression = evalInput
+        lastAngleMode = _isRadMode.value
         _lastEvaluatedValue.value = rawResult
         _lastPreviewCR = null
         _lastPreviewValue.value = null
@@ -760,7 +795,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun applyEqualsFailure(e: Throwable) {
-        _lastEvaluatedCR = null
+        lastExpression = null
         _lastEvaluatedValue.value = null
         _isResultState.value = false
         _isCursorVisible.value = true

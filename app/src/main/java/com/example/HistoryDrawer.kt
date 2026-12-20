@@ -144,7 +144,7 @@ internal fun HistoryDrawer(
     entries: List<HistoryEntry>,
     locale: Locale,
     expression: String,
-    onSelect: (String) -> Unit,
+    onSelect: (HistoryEntry) -> Unit,
     onClear: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -187,7 +187,7 @@ private fun TimeZone.localDay(timestamp: Long): Long =
 private fun HistoryList(
     entries: List<HistoryEntry>,
     locale: Locale,
-    onSelect: (String) -> Unit,
+    onSelect: (HistoryEntry) -> Unit,
     modifier: Modifier
 ) {
     val today = stringResource(R.string.history_today)
@@ -223,7 +223,7 @@ private fun HistoryList(
                     )
                 }
                 Column(
-                    Modifier.fillMaxWidth().clickable { onSelect(entry.expression) }
+                    Modifier.fillMaxWidth().clickable { onSelect(entry) }
                         .padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.End
                 ) {
