@@ -722,7 +722,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val operand = when {
             changedMode -> value.stripTrailingZeros().toString().lowercase(Locale.ROOT)
             display.toBigDecimalOrNull()?.compareTo(value) != 0 ||
-                value.precision() >= ExpressionParser.CR_ROUND_MC.precision -> return "($source)"
+                value.stripTrailingZeros().precision() >= ExpressionParser.CR_ROUND_MC.precision -> return "($source)"
             else -> display
         }
         return if (operand.startsWith("-")) "($operand)" else operand
