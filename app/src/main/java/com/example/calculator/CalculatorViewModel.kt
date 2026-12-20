@@ -199,6 +199,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _resultState = MutableStateFlow("")
     val resultState: StateFlow<String> = _resultState.asStateFlow()
 
+    private var equalsErrorVisible = false
     private val _errorResId = MutableStateFlow<Int?>(null)
     val errorResId: StateFlow<Int?> = _errorResId.asStateFlow()
 
@@ -267,6 +268,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             combine(_inputState, _isRadMode) { currentInput, isRad ->
                 Pair(currentInput, isRad)
             }.collectLatest { (currentInput, isRad) ->
+                // A queued or suspended preview must never replace an explicit answer or error.
+                fun canPublish() = currentInput == _inputState.value && isRad == _isRadMode.value &&
+                    !_isResultState.value && !_isEvaluating.value && !equalsErrorVisible
+                if (!canPublish()) return@collectLatest
                 if (currentInput.isEmpty()) {
                     _lastPreviewCR = null
                     _lastPreviewValue.value = null
@@ -293,6 +298,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     }
 
                     val evalResult = evaluateExpressionForTarget(parseInput, isRad, isPreview = true)
+                    if (!canPublish()) return@collectLatest
                     _lastPreviewCR = evalResult.crResult
                     _lastPreviewValue.value = evalResult.compactValue
                     setResultPreview(evalResult.formatted)
@@ -301,6 +307,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 } catch (e: CR.AbortedException) {
                     ensureActive()
                 } catch (e: Throwable) {
+                    if (!canPublish()) return@collectLatest
                     _lastPreviewCR = null
                     _lastPreviewValue.value = null
                     if (e is ArithmeticException) {
@@ -370,8 +377,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             text = newText,
             selection = TextRange(snappedCursor)
         )
-        _inputState.value = newText
+        equalsErrorVisible = false
         _isResultState.value = evaluated
+        _inputState.value = newText
         _isCursorVisible.value = !evaluated
     }
 
@@ -488,6 +496,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     fun setRadMode(isRad: Boolean) {
         if (isRad == _isRadMode.value) return
         cancelPendingEquals()
+        equalsErrorVisible = false
         _isRadMode.value = isRad
         prefs.edit().putBoolean("rad_mode", isRad).apply()
     }
@@ -823,6 +832,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun applyEqualsFailure(e: Throwable) {
+        equalsErrorVisible = true
+        _lastPreviewCR = null
+        _lastPreviewValue.value = null
         lastExpression = null
         _lastEvaluatedValue.value = null
         _isResultState.value = false

@@ -73,6 +73,34 @@ class CalculationRegressionTest {
         assertThrows(ArithmeticException::class.java) { parser.evaluateBigDecimal("1÷(1+1e-100-1-1e-100)") }
     }
 
+    @Test fun latePreviewCannotClearExplicitErrorsAndEditingResumesPreviews() {
+        val preview = StandardTestDispatcher()
+        val equals = StandardTestDispatcher()
+        val main = shadowOf(Looper.getMainLooper())
+        // Preview hides incomplete expressions. Equals must keep the explicit format error.
+        vm.evaluationDispatcher = preview
+        vm.setInput("5!++5")
+        main.idle()
+        vm.evaluationDispatcher = equals
+        press("=")
+        equals.scheduler.advanceUntilIdle()
+        main.idle()
+        assertEquals(R.string.error_format, vm.errorResId.value)
+        preview.scheduler.advanceUntilIdle()
+        main.idle()
+        assertEquals(R.string.error_format, vm.errorResId.value)
+
+        vm.setInput("10000!")
+        press("=")
+        equals.scheduler.advanceUntilIdle()
+        main.idle()
+        assertEquals(R.string.error_value_too_large, vm.errorResId.value)
+        vm.setInput("2+3")
+        main.idle()
+        assertNull(vm.errorResId.value)
+        assertEquals("5", vm.resultState.value)
+    }
+
     @Test fun editingOrSwitchingModesInvalidatesPendingEquals() {
         val dispatcher = StandardTestDispatcher()
         vm.evaluationDispatcher = dispatcher
