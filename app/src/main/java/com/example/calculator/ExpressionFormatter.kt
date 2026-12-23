@@ -16,7 +16,7 @@ import java.util.Locale
  */
 object ExpressionFormatter {
 
-    private val NUMBER_TOKEN = Regex("""[0-9.,]+""")
+    private val NUMBER_TOKEN = Regex("""[0-9.,\u00a0\u202f]+""")
     private val AMBIGUOUS_NUMBER = Regex("""[1-9][0-9]{0,2}[.,][0-9]{3}""")
     private val FUNCTION_NAME_CASE_REGEX = Regex(
         """(asin|acos|atan|sqrt|sin|cos|tan|log|ln)\(""",
@@ -45,24 +45,32 @@ object ExpressionFormatter {
     }
 
     /**
-     * Strips leading, trailing, and embedded whitespace, newlines, non-breaking spaces, and
-     * zero-width/invisible characters while normalizing Unicode dashes and math operators.
+     * Strips whitespace and invisible clipboard characters while preserving spaces between digits
+     * for grouping validation. Normalizes Unicode dashes and math operators.
      */
     fun sanitizeInputText(raw: String, useDisplayOperators: Boolean = true): String {
         if (raw.isEmpty()) return raw
         val out = StringBuilder(raw.length)
-        for (i in 0 until raw.length) {
-            val ch = raw[i]
-            if (ch.isWhitespace() || ch == '\u00A0' || ch == '\u202F' || ch in INVISIBLE_CLIPBOARD_CHARS) {
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i++]
+            if (ch == ' ' || ch == '\u00a0' || ch == '\u202f') {
+                val start = i - 1
+                while (i < raw.length && raw[i] in " \u00a0\u202f") i++
+                if (raw.getOrNull(start - 1)?.isDigit() == true && raw.getOrNull(i)?.isDigit() == true) {
+                    // Preserve even repeated separators. Empty grouping segments are invalid.
+                    repeat(i - start) { out.append('\u202f') }
+                }
                 continue
             }
+            if (ch.isWhitespace() || ch in INVISIBLE_CLIPBOARD_CHARS) continue
             val normalizedChar = when (ch) {
                 '−', '–', '—', '﹣', '－' -> '-'
                 '*', '⋅', '∙', '✕', '✖' -> if (useDisplayOperators) '×' else '*'
                 '/', '∕', '⁄' -> if (useDisplayOperators) '÷' else '/'
                 '×' -> if (useDisplayOperators) '×' else '*'
                 '÷' -> if (useDisplayOperators) '÷' else '/'
-                else -> ch
+                else -> if (ch.isDigit()) '0' + ch.digitToInt() else ch
             }
             out.append(normalizedChar)
         }
@@ -77,37 +85,66 @@ object ExpressionFormatter {
      * as the decimal separator and strips whitespace, invisible characters, and locale grouping safely.
      */
     fun normalizeLocalizedInput(raw: String, locale: Locale = Locale.getDefault()): String {
-        return normalizeNumbers(sanitizeInputText(raw), locale, canonical = false)
+        val (decimal, grouping) = localeSeparators(locale)
+        val text = sanitizeInputText(raw)
+        return normalizeNumbers(text, decimal, grouping)
     }
 
-    private fun normalizeNumbers(text: String, locale: Locale, canonical: Boolean): String {
-        if (canonical && ',' !in text) return text
-        val (decimal, grouping) = localeSeparators(locale)
-        if (decimal != '.' && decimal != ',') {
-            return text.replace(grouping.toString(), "").replace(decimal, '.')
+    private fun normalizeNumbers(
+        text: String,
+        decimal: Char,
+        grouping: Char,
+        canonical: Boolean = false
+    ): String {
+        val numberToken = if (decimal in ".," && grouping in ".,\u00a0\u202f") {
+            NUMBER_TOKEN
+        } else {
+            Regex("[0-9.,\u00a0\u202f${Regex.escape(decimal.toString())}${Regex.escape(grouping.toString())}]+")
         }
-        // Resolve each operand independently. With both marks, the last one
-        // denotes decimals. A lone foreign mark is grouping only in valid triads.
-        return NUMBER_TOKEN.replace(text) { match ->
+        return numberToken.replace(text) { match ->
             val token = match.value
-            if (canonical && ',' !in token) return@replace token
-            val last = token.lastIndexOfAny(charArrayOf('.', ','))
-            if (last < 0) return@replace token
-            val mark = token[last]
-            val other = if (mark == '.') ',' else '.'
-            val mixed = other in token
+            if ((canonical && ',' !in token) || isScientificExponentStart(text, match.range.first)) {
+                return@replace token
+            }
+            val marks = token.filterNot { it in '0'..'9' }
+            if (marks.isEmpty()) return@replace token
+            val last = token.lastIndexOf(marks.last())
+            val separator = marks.last()
             val exponent = text.getOrNull(match.range.last + 1)?.lowercaseChar() == 'e'
-            val group = if (mixed) other else mark
-            val integer = if (mixed) token.substring(0, last) else token
-            val groups = integer.split(group)
-            val grouped = groups.size > 1 && groups.first().length in 1..3 &&
-                groups.first().first() != '0' && groups.drop(1).all { it.length == 3 }
-            when {
-                mixed && grouped && mark !in integer -> integer.replace(group.toString(), "") + "." + token.substring(last + 1)
-                !mixed && mark == grouping && grouped && !exponent -> integer.replace(group.toString(), "")
-                else -> token.replace(',', '.')
+            if (marks.any { it != separator }) {
+                // A mixed token has one decimal mark, after all the grouping marks.
+                val integer = token.substring(0, last)
+                val group = marks.first()
+                if ((separator == decimal || separator in ".,") && separator !in integer &&
+                    isGroupedInteger(integer, group)
+                ) {
+                    return@replace integer.replace(group.toString(), "") + "." + token.substring(last + 1)
+                }
+                // Keep invalid punctuation visible so the parser reports a format error.
+                return@replace token
+            }
+            val localGroup = separator == grouping || separator in "\u00a0\u202f"
+            if ((marks.length > 1 || (localGroup && !exponent)) &&
+                isGroupedInteger(token, separator)
+            ) {
+                token.replace(separator.toString(), "")
+            } else if (separator == decimal || separator in ".,") {
+                token.replace(separator, '.')
+            } else {
+                token
             }
         }
+    }
+
+    private fun isGroupedInteger(integer: String, separator: Char): Boolean {
+        val groups = integer.split(separator)
+        if (groups.size < 2 || groups.first().length !in 1..3 ||
+            groups.first().first() == '0' || groups.last().length != 3 ||
+            groups.any { group -> group.isEmpty() || group.any { it !in '0'..'9' } }
+        ) return false
+        val inner = groups.subList(1, groups.lastIndex)
+        return inner.all { it.length == 3 } ||
+            (groups.first().length <= 2 && inner.all { it.length == 2 })
     }
 
     fun ambiguousPaste(text: String): String? = NUMBER_TOKEN.findAll(text)
@@ -115,7 +152,10 @@ object ExpressionFormatter {
             text.getOrNull(it.range.last + 1)?.lowercaseChar() != 'e' }?.value
 
     fun normalizeForEvaluation(expression: String, locale: Locale = Locale.getDefault()): String {
-        val normalized = normalizeNumbers(sanitizeInputText(expression, useDisplayOperators = false), locale, canonical = true)
+        val text = sanitizeInputText(expression, useDisplayOperators = false)
+        val (decimal, grouping) = localeSeparators(locale)
+        // Canonical dots must never be reinterpreted as grouping on replay or evaluation.
+        val normalized = if (',' in text) normalizeNumbers(text, decimal, grouping, canonical = true) else text
         return normalized
             .replace("sin⁻¹", "asin")
             .replace("cos⁻¹", "acos")

@@ -96,6 +96,7 @@
     <string name="error_divide_by_zero">Teilung durch 0 unmöglich</string>
     <string name="error_undefined">Undefiniert</string>
     <string name="error_value_too_large">Wert zu groß</string>
+    <string name="error_expression_too_complex">Der Ausdruck ist zu komplex. Teile ihn in kleinere Berechnungen auf.</string>
     <string name="error_format">Formatfehler</string>
     <string name="paste_decimal">Dezimalzahl — %1$s</string>
     <string name="paste_integer">Ganze Zahl — %1$s</string>

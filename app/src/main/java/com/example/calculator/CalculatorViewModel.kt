@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -247,8 +246,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 MathErrorType.DIVIDE_BY_ZERO -> R.string.error_divide_by_zero
                 MathErrorType.UNDEFINED -> R.string.error_undefined
                 MathErrorType.VALUE_TOO_LARGE -> R.string.error_value_too_large
+                MathErrorType.EXPRESSION_TOO_COMPLEX -> R.string.error_expression_too_complex
                 MathErrorType.FORMAT -> R.string.error_format
             }
+            is StackOverflowError, is OutOfMemoryError -> R.string.error_expression_too_complex
             is CalculatorFormatException, is IllegalArgumentException -> R.string.error_format
             is ArithmeticException -> R.string.error_undefined
             else -> R.string.error_format
@@ -279,29 +280,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     return@collectLatest
                 }
                 try {
-                    // Support live preview for open parentheses, auto-balance for partial strings
-                    var parseInput = currentInput
-                    val openParens = parseInput.count { it == '(' }
-                    val closeParens = parseInput.count { it == ')' }
-                    if (openParens > closeParens) {
-                        parseInput += ")".repeat(openParens - closeParens)
-                    }
-
-                    // Avoid showing a preview if the input string is just a single number or constant
-                    val isSingleNumber = ExpressionParser.isSingleNumericLiteral(parseInput)
-                    val isSingleConstant = parseInput == "π" || parseInput == "e" || parseInput == "E"
-                    if (isSingleNumber || isSingleConstant) {
-                        _lastPreviewCR = null
-                        _lastPreviewValue.value = null
-                        setResultPreview("")
-                        return@collectLatest
-                    }
-
-                    val evalResult = evaluateExpressionForTarget(parseInput, isRad, isPreview = true)
+                    val evalResult = evaluateExpressionForTarget(currentInput, isRad, isPreview = true)
                     if (!canPublish()) return@collectLatest
-                    _lastPreviewCR = evalResult.crResult
-                    _lastPreviewValue.value = evalResult.compactValue
-                    setResultPreview(evalResult.formatted)
+                    _lastPreviewCR = evalResult?.crResult
+                    _lastPreviewValue.value = evalResult?.compactValue
+                    setResultPreview(evalResult?.formatted.orEmpty())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: CR.AbortedException) {
@@ -310,7 +293,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     if (!canPublish()) return@collectLatest
                     _lastPreviewCR = null
                     _lastPreviewValue.value = null
-                    if (e is ArithmeticException) {
+                    if (e is ArithmeticException || e is StackOverflowError || e is OutOfMemoryError) {
                         setErrorPreview(e)
                     } else {
                         // Keep resultState empty for incomplete typed states
@@ -331,15 +314,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         expr: String,
         isRad: Boolean,
         isPreview: Boolean
-    ): EvaluatedDisplayBundle {
+    ): EvaluatedDisplayBundle? {
+        fun evaluate(): EvaluatedDisplayBundle? {
+            if (isPreview && expr.length <= ExpressionParser.MAX_EXPRESSION_LENGTH &&
+                (expr == "π" || expr.equals("e", ignoreCase = true) || ExpressionParser.isSingleNumericLiteral(expr))
+            ) return null
+            return evaluateSyncBundle(expr, isRad, isPreview)
+        }
         return if (ExpressionParser.isHeavyExpression(expr)) {
-            withContext(evaluationDispatcher) {
-                runInterruptible {
-                    evaluateSyncBundle(expr, isRad, isPreview)
-                }
-            }
+            runInterruptible(evaluationDispatcher) { evaluate() }
         } else {
-            evaluateSyncBundle(expr, isRad, isPreview)
+            evaluate()
         }
     }
 
@@ -577,27 +562,18 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             "=" -> {
                 if (current.isEmpty() || isInResultState) return
 
-                var evalInput = current
-                val openCount = evalInput.count { it == '(' }
-                val closeCount = evalInput.count { it == ')' }
-                if (openCount > closeCount) {
-                    evalInput += ")".repeat(openCount - closeCount)
-                }
-
                 cancelPendingEquals()
                 val radMode = _isRadMode.value
 
-                if (ExpressionParser.isHeavyExpression(evalInput)) {
+                if (ExpressionParser.isHeavyExpression(current)) {
                     _isEvaluating.value = true
                     lateinit var launchedJob: Job
                     launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
                         try {
-                            val bundle = withContext(evaluationDispatcher) {
-                                runInterruptible {
-                                    evaluateSyncBundle(evalInput, radMode, isPreview = false)
-                                }
+                            val bundle = runInterruptible(evaluationDispatcher) {
+                                evaluateSyncBundle(current, radMode, isPreview = false)
                             }
-                            applyEqualsSuccess(current, evalInput, bundle)
+                            applyEqualsSuccess(current, bundle)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: CR.AbortedException) {
@@ -617,8 +593,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 try {
-                    val bundle = evaluateSyncBundle(evalInput, radMode, isPreview = false)
-                    applyEqualsSuccess(current, evalInput, bundle)
+                    val bundle = evaluateSyncBundle(current, radMode, isPreview = false)
+                    applyEqualsSuccess(current, bundle)
                 } catch (e: Throwable) {
                     applyEqualsFailure(e)
                 }
@@ -800,9 +776,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun applyEqualsSuccess(
         originalInput: String,
-        evalInput: String,
         bundle: EvaluatedDisplayBundle
     ) {
+        val missingParens = originalInput.count { it == '(' } - originalInput.count { it == ')' }
+        val evalInput = originalInput + ")".repeat(missingParens.coerceAtLeast(0))
         val rawResult = bundle.compactValue
         val formattedResult = bundle.formatted
 

@@ -96,6 +96,7 @@
     <string name="error_divide_by_zero">Division par zéro impossible</string>
     <string name="error_undefined">Indéfini</string>
     <string name="error_value_too_large">Valeur trop grande</string>
+    <string name="error_expression_too_complex">L’expression est trop complexe. Divisez-la en calculs plus simples.</string>
     <string name="error_format">Format non valide</string>
     <string name="paste_decimal">Nombre décimal — %1$s</string>
     <string name="paste_integer">Nombre entier — %1$s</string>

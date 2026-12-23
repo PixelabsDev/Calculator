@@ -160,6 +160,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.calculator.CalculatorViewModel
 import com.example.calculator.DisplayTypographyScaler
 import com.example.calculator.ExpressionFormatter
+import com.example.calculator.ExpressionParser
 import com.example.calculator.ThousandsOutputTransformation
 import com.example.report.ReportIssueDialog
 import com.example.ui.theme.MyApplicationTheme
@@ -1555,6 +1556,15 @@ fun CalculatorExpressionDisplay(
     val pasteResources = androidx.compose.ui.platform.LocalResources.current
     val pasteSanitizingInputTransformation = remember(pasteContext, pasteResources) {
         InputTransformation {
+            val limit = ExpressionParser.MAX_EXPRESSION_LENGTH
+            // Bound raw clipboard size before normalizing or handing it to the text layout.
+            if (length > limit * 2) {
+                revertAllChanges()
+                android.widget.Toast.makeText(
+                    pasteContext, R.string.error_expression_too_complex, android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@InputTransformation
+            }
             // Only inserted text is localized. Existing digits already use canonical dots.
             for (index in changes.changeCount - 1 downTo 0) {
                 val range = changes.getRange(index)
@@ -1569,6 +1579,12 @@ fun CalculatorExpressionDisplay(
                     val message = pasteResources.getString(label, value.replace('.', separator))
                     android.widget.Toast.makeText(pasteContext, message, android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+            if (length > limit) {
+                revertAllChanges()
+                android.widget.Toast.makeText(
+                    pasteContext, R.string.error_expression_too_complex, android.widget.Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -1789,6 +1805,8 @@ fun CalculatorExpressionDisplay(
         }
 
         val fittedInputFontSp = remember(formattedInput, activeInputFitWidthPx, activeInputBaseStyle, activeInputSizeTiers) {
+            // Very long expressions are already scrollable at the smallest size.
+            if (formattedInput.length > 512) return@remember activeInputSizeTiers.last()
             DisplayTypographyScaler.selectFittingFontSizeSp(
                 tiersSp = activeInputSizeTiers,
                 maxWidthPx = activeInputFitWidthPx
