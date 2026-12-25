@@ -1,6 +1,8 @@
 package com.example
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -11,17 +13,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -89,6 +94,96 @@ class CalculatorUiTest {
 
         composeTestRule.onNodeWithTag("calculation_input", useUnmergedTree = true).assertTextEquals("15")
         assertEquals("15", viewModel.inputState.value)
+    }
+
+    @Test
+    fun groupedPasteSupportsEditingPercentPreviewEqualsAndHistoryReplay() {
+        val history = AppDatabase.getDatabase(application).historyDao()
+        runBlocking {
+            history.deleteAllHistory()
+            history.insertHistory(HistoryEntry(expression = "1000+18%", result = "1000.18"))
+        }
+        composeTestRule.setContent { MyApplicationTheme { CalculatorAppScreen(viewModel) } }
+        pasteExpression("1,00,000+12,34,567")
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { viewModel.resultState.value == "1334567" }
+        assertEquals("100000+1234567", viewModel.inputState.value)
+
+        composeTestRule.onNodeWithTag("btn_+").performClick()
+        pasteExpression("10%")
+        composeTestRule.waitUntil { viewModel.resultState.value == "1468023.7" }
+        assertEquals("100000+1234567+10%", viewModel.inputState.value)
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("1468023.7", viewModel.inputState.value)
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking {
+                history.getAllHistory().first().any {
+                    it.expression == "100000+1234567+10%" && it.result == "1468023.7"
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("history_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.historyState.value.any { it.expression == "100000+1234567+10%" }
+        }
+        composeTestRule.onNodeWithText("100,000+1,234,567+10%").performClick()
+        composeTestRule.waitUntil { viewModel.resultState.value == "1468023.7" }
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        assertEquals("1468023.7", viewModel.inputState.value)
+        assertEquals("1000.18", runBlocking {
+            history.getAllHistory().first().single { it.expression == "1000+18%" }.result
+        })
+    }
+
+    @Test
+    fun longPastePreviewAndEqualsStayResponsiveDuringEdits() {
+        val dispatcher = StandardTestDispatcher()
+        viewModel.evaluationDispatcher = dispatcher
+        composeTestRule.setContent { MyApplicationTheme { CalculatorAppScreen(viewModel) } }
+        val expression = List(5000) { "1" }.joinToString("+")
+        fun drainEvaluation() = repeat(3) {
+            dispatcher.scheduler.advanceUntilIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeTestRule.waitForIdle()
+        }
+        pasteExpression(expression)
+        drainEvaluation()
+        assertEquals("5000", viewModel.resultState.value)
+
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        assertTrue(viewModel.isEvaluating.value)
+        composeTestRule.onNodeWithTag("btn_AC").performClick()
+        pasteExpression("2+3")
+        drainEvaluation()
+        assertFalse(viewModel.isEvaluating.value)
+        assertEquals("2+3", viewModel.inputState.value)
+        assertEquals("5", viewModel.resultState.value)
+
+        composeTestRule.onNodeWithTag("btn_AC").performClick()
+        pasteExpression(expression)
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        drainEvaluation()
+        assertEquals("5000", viewModel.inputState.value)
+        assertFalse(viewModel.isEvaluating.value)
+
+        composeTestRule.onNodeWithTag("btn_AC").performClick()
+        pasteExpression("(".repeat(120) + "1" + ")".repeat(120))
+        drainEvaluation()
+        assertEquals(R.string.error_expression_too_complex, viewModel.errorResId.value)
+        composeTestRule.onNodeWithTag("btn_=").performClick()
+        drainEvaluation()
+        assertEquals(R.string.error_expression_too_complex, viewModel.errorResId.value)
+    }
+
+    private fun pasteExpression(text: String) {
+        composeTestRule.runOnIdle {
+            application.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("expression", text))
+        }
+        val editor = composeTestRule.onNode(hasSetTextAction(), useUnmergedTree = true)
+        editor.performSemanticsAction(SemanticsActions.RequestFocus)
+        editor.performSemanticsAction(SemanticsActions.PasteText)
     }
 
     @Test

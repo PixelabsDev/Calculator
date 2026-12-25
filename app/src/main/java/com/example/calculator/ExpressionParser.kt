@@ -19,6 +19,7 @@ enum class MathErrorType {
     DIVIDE_BY_ZERO,
     UNDEFINED,
     VALUE_TOO_LARGE,
+    EXPRESSION_TOO_COMPLEX,
     FORMAT
 }
 
@@ -85,7 +86,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
         val cr: CR,
         val exactInt: BigInteger? = null,
         val log2Hint: Int? = null,
-        val isKnownZero: Boolean = false
+        val isKnownZero: Boolean = false,
+        val graphDepth: Int = 0
     ) {
         // Cancellation can leave a residual much smaller than either operand.
         fun zeroSearchBit(minExp10: Int): Int {
@@ -98,6 +100,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
     private var tokens: List<Token> = emptyList()
     private var tokenIndex: Int = 0
     private var recursionDepth: Int = 0
+    private var remainingLargeIntegerBits: Long = MAX_LARGE_INTEGER_BITS
     private var minNegativeExp10Hint: Int = ConstructiveResult.DEFAULT_ZERO_THRESHOLD_EXP10
 
     fun evaluate(expression: String): Double {
@@ -138,6 +141,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
     fun evaluateCR(expression: String): CR = evaluateCRResult(expression).cr
 
     fun evaluateCRResult(expression: String): ConstructiveResult {
+        if (expression.length > MAX_EXPRESSION_LENGTH) throw expressionTooComplex()
+        checkInterrupted()
         if (expression.isBlank()) {
             return ConstructiveResult(CR.ZERO)
         }
@@ -162,6 +167,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
 
         tokenIndex = 0
         recursionDepth = 0
+        remainingLargeIntegerBits = MAX_LARGE_INTEGER_BITS
         minNegativeExp10Hint = ConstructiveResult.DEFAULT_ZERO_THRESHOLD_EXP10
 
         val node = try {
@@ -196,6 +202,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         val len = expr.length
 
         while (i < len) {
+            checkInterrupted()
             val c = expr[i]
             when {
                 c == ' ' -> i++
@@ -223,6 +230,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                             i = expIdx
                         }
                     }
+                    if (out.lastOrNull() is Token.NumberToken) throw CalculatorFormatException()
                     out.add(Token.NumberToken(expr.substring(start, i)))
                 }
                 c == 'e' || c == 'E' -> {
@@ -368,9 +376,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
     }
 
     private inline fun <T> withRecursionGuard(block: () -> T): T {
-        if (recursionDepth >= MAX_RECURSION_DEPTH) {
-            throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Expression too complex")
-        }
+        if (recursionDepth >= MAX_RECURSION_DEPTH) throw expressionTooComplex()
+        checkInterrupted()
         recursionDepth++
         return try {
             block()
@@ -380,42 +387,92 @@ class ExpressionParser(private val isRadMode: Boolean) {
     }
 
     // Expression -> Term ( ('+' | '-') Term )*
-    private fun parseExpression(): RealNode = withRecursionGuard {
-        var x = parseTerm()
+    private fun parseExpression(): RealNode {
+        var subtotal = parseTerm()
+        val additions = ArrayList<RealNode>()
         while (true) {
-            when {
-                eatBinaryOp('+') -> {
-                    val y = parseTerm()
-                    val exactSum = if (x.exactInt != null && y.exactInt != null) {
-                        keepCompactInt(x.exactInt.add(y.exactInt))
-                    } else null
-                    val maxHint = combineAddLog2Hints(x.log2Hint, y.log2Hint)
-                    val knownZero = x.isKnownZero && y.isKnownZero
-                    x = RealNode(
-                        cr = x.cr.add(y.cr),
-                        exactInt = exactSum,
-                        log2Hint = maxHint,
-                        isKnownZero = knownZero
-                    )
+            val subtract = when {
+                eatBinaryOp('+') -> false
+                eatBinaryOp('-') -> true
+                else -> return addSubtotal(subtotal, additions)
+            }
+            val start = tokenIndex
+            val term = parseTerm()
+            // A bare number followed by '%' is contextual only if it consumed the whole term.
+            // Grouped terms and explicit or implicit multiplication retain ordinary fractions.
+            val contextual = tokenIndex == start + 2 && tokens[start] is Token.NumberToken &&
+                (tokens[start + 1] as? Token.PostfixOpToken)?.op == '%'
+            if (contextual) {
+                subtotal = addSubtotal(subtotal, additions)
+                additions.clear()
+                val factor = addNodes(exactInteger(BigInteger.ONE), if (subtract) negateNode(term) else term)
+                // Near a 100% reduction, the factor can be much smaller than its operands.
+                // Use its constructive magnitude so repeated reductions retain tiny results.
+                val msd = if (subtract && (factor.log2Hint ?: Int.MAX_VALUE) <= 2) {
+                    boundedIterMsd(factor.cr, factor.zeroSearchBit(minNegativeExp10Hint))
+                } else {
+                    Int.MIN_VALUE
                 }
-                eatBinaryOp('-') -> {
-                    val y = parseTerm()
-                    val exactDiff = if (x.exactInt != null && y.exactInt != null) {
-                        keepCompactInt(x.exactInt.subtract(y.exactInt))
-                    } else null
-                    val maxHint = combineAddLog2Hints(x.log2Hint, y.log2Hint)
-                    val knownZero = exactDiff?.signum() == 0 || (x.isKnownZero && y.isKnownZero)
-                    x = RealNode(
-                        cr = x.cr.subtract(y.cr),
-                        exactInt = exactDiff,
-                        log2Hint = maxHint,
-                        isKnownZero = knownZero
-                    )
-                }
-                else -> return@withRecursionGuard x
+                subtotal = multiplyNodes(subtotal, if (msd == Int.MIN_VALUE) factor else factor.copy(log2Hint = msd))
+            } else {
+                additions.add(if (subtract) negateNode(term) else term)
             }
         }
-        x
+    }
+
+    private fun addSubtotal(subtotal: RealNode, additions: List<RealNode>): RealNode {
+        if (additions.isEmpty()) return subtotal
+        // A balanced sum only needs logarithmic stack depth when CR requests an approximation.
+        // Combining signed terms is exact, even across very large cancellation.
+        fun sum(from: Int, until: Int): RealNode {
+            checkInterrupted()
+            if (until - from == 1) return if (from == 0) subtotal else additions[from - 1]
+            val middle = (from + until) ushr 1
+            return addNodes(sum(from, middle), sum(middle, until))
+        }
+        return sum(0, additions.size + 1)
+    }
+
+    private fun addNodes(a: RealNode, b: RealNode): RealNode {
+        if (a.isKnownZero) return b
+        if (b.isKnownZero) return a
+        if (a.exactInt != null && b.exactInt != null) return exactInteger(a.exactInt.add(b.exactInt))
+        return RealNode(
+            cr = a.cr.add(b.cr),
+            log2Hint = combineAddLog2Hints(a.log2Hint, b.log2Hint),
+            graphDepth = checkedGraphDepth(maxOf(a.graphDepth, b.graphDepth) + 1)
+        )
+    }
+
+    private fun negateNode(node: RealNode): RealNode {
+        if (node.isKnownZero) return node
+        if (node.exactInt != null) return exactInteger(node.exactInt.negate())
+        return node.copy(cr = node.cr.negate(), graphDepth = checkedGraphDepth(node.graphDepth + 1))
+    }
+
+    private fun exactInteger(value: BigInteger): RealNode = RealNode(
+        cr = CR.valueOf(value),
+        exactInt = keepCompactInt(value),
+        log2Hint = if (value.signum() == 0) null else value.abs().bitLength() - 1,
+        isKnownZero = value.signum() == 0
+    )
+
+    private fun checkedGraphDepth(depth: Int): Int {
+        if (depth > MAX_GRAPH_DEPTH) throw expressionTooComplex()
+        return depth
+    }
+
+    private fun expressionTooComplex() =
+        CalculatorMathException(MathErrorType.EXPRESSION_TOO_COMPLEX, "Expression too complex")
+
+    private fun chargeLargeInteger(estimatedBits: Long) {
+        if (estimatedBits <= COMPACT_EXACT_MAX_BITS) return
+        remainingLargeIntegerBits -= estimatedBits
+        if (remainingLargeIntegerBits < 0) throw expressionTooComplex()
+    }
+
+    private fun checkInterrupted() {
+        if (Thread.interrupted()) throw CR.AbortedException()
     }
 
     // Term -> Factor ( ('*' | '/') Factor | [implicit] Factor )*
@@ -445,6 +502,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
         val exactProd = if (a.exactInt != null && b.exactInt != null) {
             keepCompactInt(a.exactInt.multiply(b.exactInt))
         } else null
+        if (exactProd != null) return exactInteger(exactProd)
         var hint = if (a.log2Hint != null && b.log2Hint != null) {
             safeAddInt(a.log2Hint, b.log2Hint)
         } else null
@@ -460,9 +518,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
         }
         return RealNode(
             cr = a.cr.multiply(b.cr),
-            exactInt = exactProd,
             log2Hint = hint,
-            isKnownZero = false
+            graphDepth = checkedGraphDepth(maxOf(a.graphDepth, b.graphDepth) + 1)
         )
     }
 
@@ -475,6 +532,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
             val dr = dividend.exactInt.divideAndRemainder(divisor.exactInt)
             if (dr[1].signum() == 0) keepCompactInt(dr[0]) else null
         } else null
+        if (exactQuot != null) return exactInteger(exactQuot)
         var hint = if (dividend.log2Hint != null && divisor.log2Hint != null) {
             safeSubInt(dividend.log2Hint, divisor.log2Hint)
         } else null
@@ -490,25 +548,14 @@ class ExpressionParser(private val isRadMode: Boolean) {
         }
         return RealNode(
             cr = dividend.cr.divide(divisor.cr),
-            exactInt = exactQuot,
             log2Hint = hint,
-            isKnownZero = false
+            graphDepth = checkedGraphDepth(maxOf(dividend.graphDepth, divisor.graphDepth) + 2)
         )
     }
 
     // Factor -> '-'? UnsignedFactor
-    private fun parseFactor(): RealNode {
-        if (eatBinaryOp('-')) {
-            val inner = parseUnsignedFactor()
-            if (inner.isKnownZero) return inner
-            return RealNode(
-                cr = inner.cr.negate(),
-                exactInt = inner.exactInt?.negate(),
-                log2Hint = inner.log2Hint,
-                isKnownZero = false
-            )
-        }
-        return parseUnsignedFactor()
+    private fun parseFactor(): RealNode = withRecursionGuard {
+        if (eatBinaryOp('-')) negateNode(parseUnsignedFactor()) else parseUnsignedFactor()
     }
 
     // UnsignedFactor -> ( Number | Constant | '(' Expression ')' | Function '(' Expression ')' ) PostOps*
@@ -532,7 +579,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
             is Token.SqrtSymbolToken -> {
                 tokenIndex++
                 val arg = parseFunctionArgument()
-                sqrtNode(arg)
+                evaluateBoundedFunction("sqrt", arg)
             }
             is Token.NumberToken -> {
                 tokenIndex++
@@ -541,7 +588,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
             is Token.FunctionToken -> {
                 tokenIndex++
                 val arg = parseFunctionArgument()
-                evaluateFunction(tok.name, arg)
+                evaluateBoundedFunction(tok.name, arg)
             }
             else -> throw CalculatorFormatException()
         }
@@ -572,7 +619,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
                             cr = x.cr.multiply(CR_ONE_HUNDREDTH),
                             exactInt = null,
                             log2Hint = hint,
-                            isKnownZero = false
+                            graphDepth = checkedGraphDepth(x.graphDepth + 1)
                         )
                     }
                 }
@@ -581,7 +628,9 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 }
                 eatBinaryOp('^') -> {
                     val exponent = parseFactor()
-                    x = powNodes(x, exponent)
+                    // Binary exponentiation can add several lazy multiplication layers.
+                    val depth = checkedGraphDepth(maxOf(x.graphDepth, exponent.graphDepth) + POWER_GRAPH_DEPTH)
+                    x = powNodes(x, exponent).let { if (it.exactInt != null) it else it.copy(graphDepth = depth) }
                 }
                 else -> return x
             }
@@ -626,10 +675,11 @@ class ExpressionParser(private val isRadMode: Boolean) {
         }
 
         val totalExp10 = explicitExp10 - fracPart.length.toLong()
-        if (abs(totalExp10) > MAX_SAFE_EXP10) {
+        if (totalExp10 !in -MAX_SAFE_EXP10..MAX_SAFE_EXP10) {
             throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
         }
 
+        chargeLargeInteger(unscaled.bitLength().toLong() + (abs(totalExp10) * LOG2_10).toLong())
         val bitLenMinusOne = (unscaled.bitLength() - 1).coerceAtLeast(0)
         val approxLog2 = bitLenMinusOne.toDouble() + totalExp10.toDouble() * LOG2_10
         val log2Hint = approxLog2.roundToInt()
@@ -661,6 +711,12 @@ class ExpressionParser(private val isRadMode: Boolean) {
             log2Hint = log2Hint,
             isKnownZero = false
         )
+    }
+
+    private fun evaluateBoundedFunction(func: String, arg: RealNode): RealNode {
+        val depth = checkedGraphDepth(arg.graphDepth + FUNCTION_GRAPH_DEPTH)
+        val result = evaluateFunction(func, arg)
+        return if (result.exactInt != null) result else result.copy(graphDepth = depth)
     }
 
     private fun evaluateFunction(func: String, arg: RealNode): RealNode {
@@ -904,6 +960,7 @@ class ExpressionParser(private val isRadMode: Boolean) {
             trackMinExp10FromLog2(finalLog2Hint)
 
             if (base.exactInt != null && abs(finalLog2Hint) <= DIRECT_EXACT_INT_MAX_BITS) {
+                chargeLargeInteger(abs(finalLog2Hint).toLong() + 1)
                 val exactPowBigInt = base.exactInt.pow(absExp)
                 if (exactPowBigInt.bitLength() - 1 > MAX_CR_SAFE_BITS) {
                     throw CalculatorMathException(MathErrorType.VALUE_TOO_LARGE, "Value too large")
@@ -1010,6 +1067,8 @@ class ExpressionParser(private val isRadMode: Boolean) {
                 for (i in 2..nInt) res = res.multiply(BigInteger.valueOf(i.toLong()))
                 return RealNode(CR.valueOf(res), keepCompactInt(res), res.bitLength() - 1, false)
             }
+            // n! is bounded above by n^n.
+            chargeLargeInteger(nInt.toLong() * intVal.bitLength())
             val factBigInt = factorialProductRange(2, nInt)
             return RealNode(
                 cr = CR.valueOf(factBigInt),
@@ -1241,7 +1300,13 @@ class ExpressionParser(private val isRadMode: Boolean) {
         private const val MAX_FACTORIAL = 9999
         private const val MAX_SAFE_EXP10 = 100_000L
         private const val MAX_TRIG_ARG_BITS = 128
-        private const val MAX_RECURSION_DEPTH = 256
+        internal const val MAX_EXPRESSION_LENGTH = 32_768
+        private const val MAX_RECURSION_DEPTH = 96
+        private const val MAX_GRAPH_DEPTH = 128
+        // Bound cumulative allocation for expressions containing many huge exact operands.
+        private const val MAX_LARGE_INTEGER_BITS = 8_000_000L
+        private const val FUNCTION_GRAPH_DEPTH = 8
+        private const val POWER_GRAPH_DEPTH = 20
         private const val LOG2_10 = 3.321928094887362
         private const val LN_2_DOUBLE = 0.6931471805599453
 

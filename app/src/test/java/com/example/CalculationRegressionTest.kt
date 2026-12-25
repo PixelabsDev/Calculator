@@ -65,6 +65,28 @@ class CalculationRegressionTest {
         }
     }
 
+    @Test fun changingLocaleKeepsCanonicalPercentageAndHistoryReplayConsistent() {
+        val previousLocale = Locale.getDefault()
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            vm.setInput("1,00,000+18,5%")
+            main.idle()
+            assertEquals("100000+18.5%", vm.inputState.value)
+            assertEquals("118500", vm.resultState.value)
+            Locale.setDefault(Locale.US)
+            press("=")
+            assertEquals("118500", vm.inputState.value)
+            vm.restoreHistory(HistoryEntry(expression = "100000+18.5%", result = "118500"))
+            main.idle()
+            assertEquals("118500", vm.resultState.value)
+            press("+", "1", "0", "%", "=")
+            assertEquals("130350", vm.inputState.value)
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+    }
+
     @Test fun residualAfterCancellationIsNotZero() {
         val parser = ExpressionParser(false)
         for (exp in listOf(100, 200)) {

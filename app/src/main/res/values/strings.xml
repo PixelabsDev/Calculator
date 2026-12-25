@@ -97,6 +97,7 @@
     <string name="error_divide_by_zero">Can\'t divide by zero</string>
     <string name="error_undefined">Undefined</string>
     <string name="error_value_too_large">Value too large</string>
+    <string name="error_expression_too_complex">Expression too complex. Try splitting it into smaller calculations.</string>
     <string name="error_format">Format error</string>
     <string name="paste_decimal">Decimal number — %1$s</string>
     <string name="paste_integer">Whole number — %1$s</string>
