@@ -58,7 +58,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -150,6 +149,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1380,7 +1380,7 @@ fun KeypadButton(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium,
     shape: Shape = CircleShape,
-    fontSize: TextUnit = 40.sp,
+    fontSize: TextUnit = 42.sp,
     testTagOverride: String? = null,
     contentDescOverride: String? = null,
     iconContent: (@Composable () -> Unit)? = null,
@@ -1427,7 +1427,7 @@ fun KeypadButton(
         else -> label
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxHeight()
             .graphicsLayer {
                 scaleX = scale
@@ -1458,17 +1458,54 @@ fun KeypadButton(
                 else -> fontSize
             }
 
+            val text = if (label == "-") "−" else label
+            val horizontalPadding = 4.dp
+            val verticalPadding = 2.dp
+            val labelStyle = MaterialTheme.typography.titleMedium.copy(
+                lineHeight = TextUnit.Unspecified,
+                color = txtColor,
+                fontWeight = fontWeight
+            )
+            val labelConstraints = with(LocalDensity.current) {
+                Constraints(
+                    maxWidth = if (constraints.hasBoundedWidth) {
+                        (constraints.maxWidth - 2 * horizontalPadding.roundToPx()).coerceAtLeast(0)
+                    } else Constraints.Infinity,
+                    maxHeight = if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - 2 * verticalPadding.roundToPx()).coerceAtLeast(0)
+                    } else Constraints.Infinity
+                )
+            }
+            val textMeasurer = rememberTextMeasurer()
+            val fittedFontSize = remember(text, labelStyle, effectiveFontSize, labelConstraints, textMeasurer) {
+                fun fits(size: TextUnit): Boolean = !textMeasurer.measure(
+                    text = text,
+                    style = labelStyle.copy(fontSize = size),
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = labelConstraints
+                ).hasVisualOverflow
+
+                if (fits(effectiveFontSize)) {
+                    effectiveFontSize
+                } else {
+                    var low = 8
+                    var high = effectiveFontSize.value.toInt() - 1
+                    while (low <= high) {
+                        val size = (low + high) / 2
+                        if (fits(size.sp)) low = size + 1 else high = size - 1
+                    }
+                    high.coerceAtLeast(8).sp
+                }
+            }
+
             Text(
-                text = if (label == "-") "−" else label,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                text = text,
+                modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                fontSize = fittedFontSize,
                 softWrap = false,
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = effectiveFontSize),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    lineHeight = TextUnit.Unspecified,
-                    color = txtColor,
-                    fontWeight = fontWeight
-                )
+                style = labelStyle
             )
         }
     }
@@ -2299,7 +2336,7 @@ fun LandscapeCalculatorLayout(
             ) {
                 val btnShape = CircleShape
                 val sciFontSize = 13.sp
-                val numFontSize = 30.sp
+                val numFontSize = 34.sp
 
                 // Reveal full-sized keys without squeezing their labels through zero width.
                 AnimatedVisibility(
@@ -2507,7 +2544,7 @@ fun LandscapeCalculatorLayout(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             fontWeight = FontWeight.Bold,
                             shape = btnShape,
-                            fontSize = 26.sp
+                            fontSize = 30.sp
                         ) { viewModel.handleKeyPress("AC") }
 
                         KeypadButton(

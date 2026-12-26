@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.up
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
 import com.example.calculator.CalculatorViewModel
 import com.example.calculator.ThemeMode
@@ -885,6 +886,48 @@ class CalculatorUiTest {
         composeTestRule.onNodeWithTag("calculator_display").performTouchInput { swipeDown() }
         composeTestRule.onNodeWithTag("history_bottom_handle").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("land_scientific_toggle").assertTextEquals("Basic")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun portraitKeypadUsesLargeLabels() {
+        composeTestRule.setContent {
+            MyApplicationTheme { CalculatorAppScreen(viewModel = viewModel) }
+        }
+        for (label in listOf("7", "0", "+", "÷", "%", "=", "AC", "( )")) {
+            assertKeyLabelFits(label, minimumSp = 40f)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w840dp-h390dp-land", sdk = [34])
+    fun landscapeKeypadLabelsFitWithScientificPanelOpen() {
+        composeTestRule.setContent {
+            MyApplicationTheme { CalculatorAppScreen(viewModel = viewModel) }
+        }
+        composeTestRule.onNodeWithTag("land_scientific_toggle").performClick()
+        for (label in listOf("7", "+", "÷", "=")) {
+            assertKeyLabelFits(label, minimumSp = 28f)
+        }
+        assertKeyLabelFits("AC", minimumSp = 26f)
+    }
+
+    private fun assertKeyLabelFits(label: String, minimumSp: Float) {
+        val results = mutableListOf<TextLayoutResult>()
+        composeTestRule.onNodeWithTag("btn_$label")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        val fontSize = layout.layoutInput.style.fontSize.value
+        assertTrue("Expected $label to be at least ${minimumSp}sp, was ${fontSize}sp", fontSize >= minimumSp)
+        val limits = layout.layoutInput.constraints
+        assertEquals("Expected a single line for $label", 1, layout.lineCount)
+        // GetTextLayoutResult can rebuild a full-width paragraph for compact Text nodes.
+        // Compare the line itself against the key's constraints.
+        val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+        val lineHeight = layout.getLineBottom(0) - layout.getLineTop(0)
+        assertTrue("$label is too wide for its key", lineWidth <= limits.maxWidth)
+        assertTrue("$label is too tall for its key", lineHeight <= limits.maxHeight)
     }
 
     @Test
