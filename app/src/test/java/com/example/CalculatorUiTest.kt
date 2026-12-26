@@ -920,10 +920,14 @@ class CalculatorUiTest {
         val layout = results.single()
         val fontSize = layout.layoutInput.style.fontSize.value
         assertTrue("Expected $label to be at least ${minimumSp}sp, was ${fontSize}sp", fontSize >= minimumSp)
-        assertFalse(
-            "Expected $label to fit its key at ${fontSize}sp in ${layout.layoutInput.constraints}",
-            layout.hasVisualOverflow
-        )
+        val limits = layout.layoutInput.constraints
+        assertEquals("Expected a single line for $label", 1, layout.lineCount)
+        // GetTextLayoutResult can rebuild a full-width paragraph for compact Text nodes.
+        // Compare the line itself against the key's constraints.
+        val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+        val lineHeight = layout.getLineBottom(0) - layout.getLineTop(0)
+        assertTrue("$label is too wide for its key", lineWidth <= limits.maxWidth)
+        assertTrue("$label is too tall for its key", lineHeight <= limits.maxHeight)
     }
 
     @Test
