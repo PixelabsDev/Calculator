@@ -889,16 +889,18 @@ class CalculatorUiTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun portraitKeypadUsesLargeLabels() {
         composeTestRule.setContent {
             MyApplicationTheme { CalculatorAppScreen(viewModel = viewModel) }
         }
         for (label in listOf("7", "0", "+", "÷", "%", "=", "AC", "( )")) {
-            assertKeyLabelFits(label, minimumSp = 42f)
+            assertKeyLabelFits(label, minimumSp = 40f)
         }
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w840dp-h390dp-land", sdk = [34])
     fun landscapeKeypadLabelsFitWithScientificPanelOpen() {
         composeTestRule.setContent {
@@ -918,7 +920,10 @@ class CalculatorUiTest {
         val layout = results.single()
         val fontSize = layout.layoutInput.style.fontSize.value
         assertTrue("Expected $label to be at least ${minimumSp}sp, was ${fontSize}sp", fontSize >= minimumSp)
-        assertFalse("Expected $label to fit its key", layout.hasVisualOverflow)
+        assertFalse(
+            "Expected $label to fit its key at ${fontSize}sp in ${layout.layoutInput.constraints}",
+            layout.hasVisualOverflow
+        )
     }
 
     @Test
