@@ -58,7 +58,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -1380,7 +1379,7 @@ fun KeypadButton(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Medium,
     shape: Shape = CircleShape,
-    fontSize: TextUnit = 40.sp,
+    fontSize: TextUnit = 42.sp,
     testTagOverride: String? = null,
     contentDescOverride: String? = null,
     iconContent: (@Composable () -> Unit)? = null,
@@ -1427,7 +1426,7 @@ fun KeypadButton(
         else -> label
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxHeight()
             .graphicsLayer {
                 scaleX = scale
@@ -1458,12 +1457,23 @@ fun KeypadButton(
                 else -> fontSize
             }
 
+            val fittedFontSize = with(LocalDensity.current) {
+                val availableWidth = (maxWidth - 8.dp).coerceAtLeast(0.dp).toSp().value
+                val availableHeight = (maxHeight - 4.dp).coerceAtLeast(0.dp).toSp().value
+                val labelWidthInEm = when (label) {
+                    "AC", "( )" -> 1.5f
+                    else -> label.length.coerceAtLeast(1).toFloat()
+                }
+                minOf(effectiveFontSize.value, availableWidth / labelWidthInEm, availableHeight * 0.85f)
+                    .coerceAtLeast(8f).sp
+            }
+
             Text(
                 text = if (label == "-") "−" else label,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                fontSize = fittedFontSize,
                 softWrap = false,
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = effectiveFontSize),
                 style = MaterialTheme.typography.titleMedium.copy(
                     lineHeight = TextUnit.Unspecified,
                     color = txtColor,
@@ -2299,7 +2309,7 @@ fun LandscapeCalculatorLayout(
             ) {
                 val btnShape = CircleShape
                 val sciFontSize = 13.sp
-                val numFontSize = 30.sp
+                val numFontSize = 34.sp
 
                 // Reveal full-sized keys without squeezing their labels through zero width.
                 AnimatedVisibility(
@@ -2507,7 +2517,7 @@ fun LandscapeCalculatorLayout(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             fontWeight = FontWeight.Bold,
                             shape = btnShape,
-                            fontSize = 26.sp
+                            fontSize = 30.sp
                         ) { viewModel.handleKeyPress("AC") }
 
                         KeypadButton(
