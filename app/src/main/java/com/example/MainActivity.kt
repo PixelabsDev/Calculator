@@ -149,6 +149,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1457,28 +1458,54 @@ fun KeypadButton(
                 else -> fontSize
             }
 
-            val fittedFontSize = with(LocalDensity.current) {
-                val availableWidth = (maxWidth - 8.dp).coerceAtLeast(0.dp).toSp().value
-                val availableHeight = (maxHeight - 4.dp).coerceAtLeast(0.dp).toSp().value
-                val labelWidthInEm = when (label) {
-                    "AC", "( )" -> 1.5f
-                    else -> label.length.coerceAtLeast(1).toFloat()
+            val text = if (label == "-") "−" else label
+            val horizontalPadding = 4.dp
+            val verticalPadding = 2.dp
+            val labelStyle = MaterialTheme.typography.titleMedium.copy(
+                lineHeight = TextUnit.Unspecified,
+                color = txtColor,
+                fontWeight = fontWeight
+            )
+            val labelConstraints = with(LocalDensity.current) {
+                Constraints(
+                    maxWidth = if (constraints.hasBoundedWidth) {
+                        (constraints.maxWidth - 2 * horizontalPadding.roundToPx()).coerceAtLeast(0)
+                    } else Constraints.Infinity,
+                    maxHeight = if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - 2 * verticalPadding.roundToPx()).coerceAtLeast(0)
+                    } else Constraints.Infinity
+                )
+            }
+            val textMeasurer = rememberTextMeasurer()
+            val fittedFontSize = remember(text, labelStyle, effectiveFontSize, labelConstraints, textMeasurer) {
+                fun fits(size: TextUnit): Boolean = !textMeasurer.measure(
+                    text = text,
+                    style = labelStyle.copy(fontSize = size),
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = labelConstraints
+                ).hasVisualOverflow
+
+                if (fits(effectiveFontSize)) {
+                    effectiveFontSize
+                } else {
+                    var low = 8
+                    var high = effectiveFontSize.value.toInt() - 1
+                    while (low <= high) {
+                        val size = (low + high) / 2
+                        if (fits(size.sp)) low = size + 1 else high = size - 1
+                    }
+                    high.coerceAtLeast(8).sp
                 }
-                minOf(effectiveFontSize.value, availableWidth / labelWidthInEm, availableHeight * 0.85f)
-                    .coerceAtLeast(8f).sp
             }
 
             Text(
-                text = if (label == "-") "−" else label,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                text = text,
+                modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
                 fontSize = fittedFontSize,
                 softWrap = false,
                 maxLines = 1,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    lineHeight = TextUnit.Unspecified,
-                    color = txtColor,
-                    fontWeight = fontWeight
-                )
+                style = labelStyle
             )
         }
     }
