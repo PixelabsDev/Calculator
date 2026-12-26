@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.up
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
 import com.example.calculator.CalculatorViewModel
 import com.example.calculator.ThemeMode
@@ -885,6 +886,39 @@ class CalculatorUiTest {
         composeTestRule.onNodeWithTag("calculator_display").performTouchInput { swipeDown() }
         composeTestRule.onNodeWithTag("history_bottom_handle").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("land_scientific_toggle").assertTextEquals("Basic")
+    }
+
+    @Test
+    fun portraitKeypadUsesLargeLabels() {
+        composeTestRule.setContent {
+            MyApplicationTheme { CalculatorAppScreen(viewModel = viewModel) }
+        }
+        for (label in listOf("7", "0", "+", "÷", "%", "=", "AC", "( )")) {
+            assertKeyLabelFits(label, minimumSp = 42f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h390dp-land", sdk = [34])
+    fun landscapeKeypadLabelsFitWithScientificPanelOpen() {
+        composeTestRule.setContent {
+            MyApplicationTheme { CalculatorAppScreen(viewModel = viewModel) }
+        }
+        composeTestRule.onNodeWithTag("land_scientific_toggle").performClick()
+        for (label in listOf("7", "+", "÷", "=")) {
+            assertKeyLabelFits(label, minimumSp = 28f)
+        }
+        assertKeyLabelFits("AC", minimumSp = 26f)
+    }
+
+    private fun assertKeyLabelFits(label: String, minimumSp: Float) {
+        val results = mutableListOf<TextLayoutResult>()
+        composeTestRule.onNodeWithTag("btn_$label")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        val fontSize = layout.layoutInput.style.fontSize.value
+        assertTrue("Expected $label to be at least ${minimumSp}sp, was ${fontSize}sp", fontSize >= minimumSp)
+        assertFalse("Expected $label to fit its key", layout.hasVisualOverflow)
     }
 
     @Test
